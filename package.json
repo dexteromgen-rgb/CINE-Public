@@ -1,0 +1,47 @@
+{
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "expo": "~58.1.2",
+    "expo-blur": "~58.0.6",
+    "expo-constants": "~58.0.16",
+    "expo-file-system": "~58.0.18",
+    "expo-glass-effect": "~58.0.6",
+    "expo-linking": "~58.0.17",
+    "expo-localization": "~58.0.5",
+    "expo-notifications": "~58.1.11",
+    "expo-router": "~58.1.0",
+    "expo-screen-orientation": "~58.0.4",
+    "expo-status-bar": "~58.0.6",
+    "expo-video": "~58.0.14",
+    "lucide-react-native": "^1.91.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0",
+    "react-native-web": "~0.21.4",
+    "react-native-worklets": "0.13.0"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-expo": "~58.0.4",
+    "typescript": "~6.0.3"
+  },
+  "main": "expo-router/entry",
+  "name": "cine",
+  "private": true,
+  "scripts": {
+    "android": "expo start --android",
+    "export:web": "expo export --platform web",
+    "ios": "expo start --ios",
+    "lint": "expo lint",
+    "proxy": "python scripts/dev_proxy.py",
+    "start": "expo start",
+    "typecheck": "tsc --noEmit",
+    "web": "expo start --web"
+  },
+  "version": "0.1.0"
+}

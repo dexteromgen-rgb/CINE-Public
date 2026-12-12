@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+*.log
+.DS_Store
+src-tauri/target/
+src-tauri/gen/

@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "android": {
+      "package": "com.cine.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icon-adaptive-fg.png",
+        "backgroundImage": "./assets/app-icon-adaptive-bg.png",
+        "backgroundColor": "#2A0D4F"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.cine.app",
+      "supportsTablet": true,
+      "icon": "./assets/app-icon-512.png"
+    },
+    "name": "CINE",
+    "orientation": "default",
+    "plugins": [
+      "expo-router",
+      "expo-localization",
+      "expo-video",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#B8B8B8",
+          "defaultChannel": "cine-downloads"
+        }
+      ]
+    ],
+    "scheme": "cine",
+    "slug": "cine",
+    "userInterfaceStyle": "dark",
+    "version": "0.1.0",
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

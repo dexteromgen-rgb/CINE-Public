@@ -1,0 +1,1542 @@
+import { useEvent, useEventListener } from 'expo';
+import { router } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { StatusBar } from 'expo-status-bar';
+import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack } from 'expo-video';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Animated,
+  BackHandler,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { getApiBase, getAuthHeaders, isHlsUri, saveProgressRemote } from '@/api/starnet';
+import { FocusPressable } from '@/components/FocusPressable';
+import {
+  AudioIcon as AudioGlyph,
+  CaptionsIcon as CaptionsGlyph,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ForwardIcon,
+  FullscreenIcon as FullscreenGlyph,
+  QualityIcon as QualityGlyph,
+  RewindIcon,
+  SlidersIcon as SlidersGlyph,
+  SpeedIcon as SpeedGlyph,
+} from '@/components/icons';
+import { PauseIcon, PlayIcon } from '@/components/icons/PlayIcon';
+import { GlassSurface } from '@/components/navigation/GlassSurface';
+import { useLanguage } from '@/i18n/LanguageProvider';
+import { loadProgress, resumePosition, saveProgress } from '@/player/progress';
+import type { PlayerRequest } from '@/player/types';
+import { isTVDevice } from '@/theme/responsive';
+import { colors, glass, radii, spacing } from '@/theme/tokens';
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const HIDE_AFTER_MS = 3000;
+/** Remote users need longer before controls vanish. */
+const HIDE_AFTER_MS_TV = 6000;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
+const LONG_PRESS_MS = 450;
+
+function formatTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m);
+  return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
+}
+
+function clampPan(
+  x: number,
+  y: number,
+  scale: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): { x: number; y: number } {
+  const maxX = Math.max(0, ((scale - 1) * viewportWidth) / 2);
+  const maxY = Math.max(0, ((scale - 1) * viewportHeight) / 2);
+  return {
+    x: Math.min(maxX, Math.max(-maxX, x)),
+    y: Math.min(maxY, Math.max(-maxY, y)),
+  };
+}
+
+type Props = { request: PlayerRequest | null };
+
+/**
+ * Full-screen CINE player on expo-video. Native controls and native fullscreen
+ * presentation are permanently disabled so rotation on Android/iOS never opens
+ * Expo's raw FullscreenPlayerActivity or shows ExoPlayer controls. One stable
+ * VideoView + VideoPlayer stays mounted across orientation changes with pure
+ * icon-only controls, pinch-to-zoom, and long-press settings.
+ */
+export function PlayerScreen({ request }: Props) {
+  const { t, isRTL } = useLanguage();
+  const insets = useSafeAreaInsets();
+  const screenRef = useRef<ComponentRef<typeof View>>(null);
+  const { width, height } = useWindowDimensions();
+
+  const isLandscape = width > height;
+
+  const requestKey = `${request?.mediaId ?? ''}|${request?.source.uri ?? ''}`;
+  const [fallbackState, setFallbackState] = useState<{ key: string; index: number }>({
+    key: '',
+    index: 0,
+  });
+  const fallbackIndex = fallbackState.key === requestKey ? fallbackState.index : 0;
+
+  const activeUri = useMemo(() => {
+    if (!request) return '';
+    if (fallbackIndex === 0) return request.source.uri;
+    return request.fallbackUris?.[fallbackIndex - 1] ?? request.source.uri;
+  }, [fallbackIndex, request]);
+
+  const initialContentType = request?.source.contentType ?? 'auto';
+  const initialHeaders = request?.source.headers;
+  const requestTitle = request?.title;
+  const requestSubtitle = request?.subtitle;
+
+  const source = useMemo(() => {
+    if (!activeUri) return null;
+    const contentType =
+      fallbackIndex === 0 ? initialContentType : isHlsUri(activeUri) ? 'hls' : 'auto';
+    const headers =
+      fallbackIndex === 0
+        ? initialHeaders
+        : activeUri.startsWith(getApiBase())
+          ? getAuthHeaders()
+          : undefined;
+    return {
+      uri: activeUri,
+      headers,
+      contentType,
+      metadata: { title: requestTitle, artist: requestSubtitle },
+    };
+  }, [activeUri, fallbackIndex, initialContentType, initialHeaders, requestSubtitle, requestTitle]);
+
+  const player = useVideoPlayer(source, (instance) => {
+    instance.timeUpdateEventInterval = 0.5;
+    instance.loop = false;
+  });
+
+  const { status, error } = useEvent(player, 'statusChange', { status: player.status });
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  const timeUpdate = useEvent(player, 'timeUpdate', {
+    currentTime: 0,
+    currentLiveTimestamp: null,
+    currentOffsetFromLive: null,
+    bufferedPosition: -1,
+  });
+  const { playbackRate } = useEvent(player, 'playbackRateChange', {
+    playbackRate: player.playbackRate,
+    oldPlaybackRate: player.playbackRate,
+  });
+  const { availableSubtitleTracks } = useEvent(player, 'availableSubtitleTracksChange', {
+    availableSubtitleTracks: player.availableSubtitleTracks,
+  });
+  const { availableAudioTracks } = useEvent(player, 'availableAudioTracksChange', {
+    availableAudioTracks: player.availableAudioTracks,
+  });
+  const { subtitleTrack } = useEvent(player, 'subtitleTrackChange', {
+    subtitleTrack: player.subtitleTrack,
+  });
+  const { audioTrack } = useEvent(player, 'audioTrackChange', {
+    audioTrack: player.audioTrack,
+  });
+
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [settingsView, setSettingsView] = useState<SettingsView | null>(null);
+  const settingsOpen = settingsView !== null;
+  const [ended, setEnded] = useState(false);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startedRef = useRef(false);
+  const lastSaveRef = useRef(0);
+  const latestRef = useRef({ position: 0, duration: 0 });
+
+  // Pinch-to-zoom and pan animations.
+  const zoomAnim = useRef(new Animated.Value(1)).current;
+  const panXAnim = useRef(new Animated.Value(0)).current;
+  const panYAnim = useRef(new Animated.Value(0)).current;
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+
+  const duration = player.duration > 0 ? player.duration : 0;
+  const position = scrubRatio !== null && duration > 0 ? scrubRatio * duration : timeUpdate.currentTime;
+  const buffered = timeUpdate.bufferedPosition;
+  useEffect(() => {
+    latestRef.current = { position: timeUpdate.currentTime, duration };
+  }, [duration, timeUpdate.currentTime]);
+
+  // Keep pan within screen bounds when dimensions change (e.g. rotation).
+  useEffect(() => {
+    const clamped = clampPan(panRef.current.x, panRef.current.y, zoomRef.current, width, height);
+    panRef.current = clamped;
+    panXAnim.setValue(clamped.x);
+    panYAnim.setValue(clamped.y);
+  }, [height, panXAnim, panYAnim, width]);
+
+  // Automatically try the next stream candidate (e.g. aac=1 or direct proxy) before surfacing a fatal error.
+  useEventListener(player, 'statusChange', ({ status: nextStatus }) => {
+    if (nextStatus !== 'error' || !request?.fallbackUris?.length) return;
+    setFallbackState((prev) => {
+      const currentIdx = prev.key === requestKey ? prev.index : 0;
+      if (currentIdx >= (request.fallbackUris?.length ?? 0)) return prev;
+      startedRef.current = false;
+      return { key: requestKey, index: currentIdx + 1 };
+    });
+  });
+
+  const persist = useCallback(
+    (completed: boolean) => {
+      if (!request) return;
+      const { position: pos, duration: dur } = latestRef.current;
+      if (pos <= 0 && !completed) return;
+      void saveProgress({
+        mediaId: request.mediaId,
+        position: pos,
+        duration: dur,
+        completed,
+        title: request.title,
+        kind: request.kind,
+        subtitle: request.subtitle,
+        year: request.year,
+        mediaType: request.mediaType,
+        posterPalette: request.posterPalette,
+        posterMotif: request.posterMotif,
+        posterUrl: request.posterUrl,
+        // Artwork and TV identity travel with the history record, so the card
+        // does not depend on the catalogue, the network or the image proxy.
+        rawPosterUrl: request.artwork?.rawPosterUrl,
+        stillUrl: request.artwork?.stillUrl,
+        rawStillUrl: request.artwork?.rawStillUrl,
+        seriesTitle: request.artwork?.seriesTitle,
+        seasonNumber: request.artwork?.seasonNumber,
+        episodeNumber: request.artwork?.episodeNumber,
+        episodeTitle: request.artwork?.episodeTitle,
+        episodeId: request.artwork?.episodeId,
+        sourceUri: activeUri || request.source.uri,
+        contentType: source?.contentType ?? request.source.contentType,
+        starnetRef: request.starnetRef,
+      });
+      if (request.starnetRef && pos >= 8) {
+        void saveProgressRemote({
+          id: request.starnetRef.rawId,
+          kind: request.starnetRef.kind,
+          name: request.subtitle ? `${request.title} · ${request.subtitle}` : request.title,
+          img: request.starnetRef.rawImg,
+          ext: request.starnetRef.ext,
+          position: pos,
+          duration: dur,
+        });
+      }
+    },
+    [activeUri, request, source?.contentType],
+  );
+
+  // Resume, then autoplay once the source is ready.
+  useEffect(() => {
+    if (!request || startedRef.current || status !== 'readyToPlay') return;
+    startedRef.current = true;
+    void loadProgress(request.mediaId).then((progress) => {
+      const resume = resumePosition(progress);
+      if (resume !== null) player.currentTime = resume;
+      player.play();
+    });
+  }, [player, request, status]);
+
+  // Periodic progress save while playing; also on pause and unmount.
+  useEffect(() => {
+    if (!isPlaying) return;
+    const now = Date.now();
+    if (now - lastSaveRef.current > 5000) {
+      lastSaveRef.current = now;
+      persist(false);
+    }
+  }, [isPlaying, persist, timeUpdate.currentTime]);
+
+  useEffect(() => {
+    if (!isPlaying && startedRef.current) persist(false);
+  }, [isPlaying, persist]);
+
+  useEffect(() => () => persist(false), [persist]);
+
+  useEventListener(player, 'playToEnd', () => {
+    setEnded(true);
+    setControlsVisible(true);
+    persist(true);
+  });
+
+  const scheduleHide = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(
+      () => setControlsVisible(false),
+      isTVDevice ? HIDE_AFTER_MS_TV : HIDE_AFTER_MS,
+    );
+  }, []);
+
+  useEffect(() => {
+    if (isPlaying && !settingsOpen && !ended) scheduleHide();
+    else if (hideTimer.current) clearTimeout(hideTimer.current);
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
+  }, [ended, isPlaying, scheduleHide, settingsOpen]);
+
+  const toggleControls = useCallback(() => {
+    if (settingsOpen) return;
+    setControlsVisible((visible) => {
+      const next = !visible;
+      if (next && isPlaying) scheduleHide();
+      return next;
+    });
+  }, [isPlaying, scheduleHide, settingsOpen]);
+
+  const openSettings = useCallback(() => {
+    setControlsVisible(true);
+    setSettingsView('main');
+  }, []);
+
+  // Video surface gestures: single tap toggles controls, long press opens Settings,
+  // two-finger pinch zooms in/out (1x–3x), and single-finger drag pans when zoomed.
+  const gestureContextRef = useRef({
+    width,
+    height,
+    toggleControls,
+    openSettings,
+  });
+  useEffect(() => {
+    gestureContextRef.current = { width, height, toggleControls, openSettings };
+  }, [height, openSettings, toggleControls, width]);
+
+  const gestureResponder = useMemo(() => {
+    let startX = 0;
+    let startY = 0;
+    let moved = false;
+    let longPressed = false;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+
+    let pinching = false;
+    let pinchStartDist = 0;
+    let pinchBaseScale = 1;
+    let pinchStartMidX = 0;
+    let pinchStartMidY = 0;
+    let pinchBasePanX = 0;
+    let pinchBasePanY = 0;
+
+    let panStartX = 0;
+    let panStartY = 0;
+    let panBaseX = 0;
+    let panBaseY = 0;
+
+    const clearLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+
+    const startPinch = (t0: { pageX: number; pageY: number }, t1: { pageX: number; pageY: number }) => {
+      pinching = true;
+      moved = true;
+      clearLongPress();
+      pinchStartDist = Math.max(1, Math.hypot(t1.pageX - t0.pageX, t1.pageY - t0.pageY));
+      pinchBaseScale = zoomRef.current;
+      pinchStartMidX = (t0.pageX + t1.pageX) / 2;
+      pinchStartMidY = (t0.pageY + t1.pageY) / 2;
+      pinchBasePanX = panRef.current.x;
+      pinchBasePanY = panRef.current.y;
+    };
+
+    const resetIfNearOne = () => {
+      if (zoomRef.current < 1.05) {
+        zoomRef.current = 1;
+        panRef.current = { x: 0, y: 0 };
+        zoomAnim.setValue(1);
+        panXAnim.setValue(0);
+        panYAnim.setValue(0);
+      }
+    };
+
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (event) => {
+        clearLongPress();
+        const touches = event.nativeEvent.touches;
+        moved = false;
+        longPressed = false;
+        pinching = false;
+
+        if (touches.length >= 2) {
+          startPinch(touches[0], touches[1]);
+          return;
+        }
+
+        const t0 = touches[0];
+        startX = t0?.pageX ?? 0;
+        startY = t0?.pageY ?? 0;
+        panStartX = startX;
+        panStartY = startY;
+        panBaseX = panRef.current.x;
+        panBaseY = panRef.current.y;
+
+        longPressTimer = setTimeout(() => {
+          longPressTimer = null;
+          if (!moved && !pinching) {
+            longPressed = true;
+            gestureContextRef.current.openSettings();
+          }
+        }, LONG_PRESS_MS);
+      },
+      onPanResponderMove: (event) => {
+        const touches = event.nativeEvent.touches;
+        const { width: vw, height: vh } = gestureContextRef.current;
+
+        if (touches.length >= 2) {
+          const t0 = touches[0];
+          const t1 = touches[1];
+          if (!pinching) {
+            startPinch(t0, t1);
+            return;
+          }
+          const dist = Math.max(1, Math.hypot(t1.pageX - t0.pageX, t1.pageY - t0.pageY));
+          const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchBaseScale * (dist / pinchStartDist)));
+          const midX = (t0.pageX + t1.pageX) / 2;
+          const midY = (t0.pageY + t1.pageY) / 2;
+          const nextPan = clampPan(
+            pinchBasePanX + (midX - pinchStartMidX),
+            pinchBasePanY + (midY - pinchStartMidY),
+            nextScale,
+            vw,
+            vh,
+          );
+          zoomRef.current = nextScale;
+          panRef.current = nextPan;
+          zoomAnim.setValue(nextScale);
+          panXAnim.setValue(nextPan.x);
+          panYAnim.setValue(nextPan.y);
+          return;
+        }
+
+        if (touches.length === 1) {
+          const t0 = touches[0];
+          if (pinching) {
+            pinching = false;
+            panStartX = t0.pageX;
+            panStartY = t0.pageY;
+            panBaseX = panRef.current.x;
+            panBaseY = panRef.current.y;
+            return;
+          }
+
+          const distFromStart = Math.hypot(t0.pageX - startX, t0.pageY - startY);
+          if (distFromStart > 10) {
+            moved = true;
+            clearLongPress();
+          }
+
+          if (zoomRef.current > 1.02 && moved) {
+            const nextPan = clampPan(
+              panBaseX + (t0.pageX - panStartX),
+              panBaseY + (t0.pageY - panStartY),
+              zoomRef.current,
+              vw,
+              vh,
+            );
+            panRef.current = nextPan;
+            panXAnim.setValue(nextPan.x);
+            panYAnim.setValue(nextPan.y);
+          }
+        }
+      },
+      onPanResponderRelease: () => {
+        clearLongPress();
+        resetIfNearOne();
+        if (!pinching && !moved && !longPressed) {
+          gestureContextRef.current.toggleControls();
+        }
+        pinching = false;
+      },
+      onPanResponderTerminate: () => {
+        clearLongPress();
+        resetIfNearOne();
+        pinching = false;
+      },
+    });
+  }, [panXAnim, panYAnim, zoomAnim]);
+
+  const togglePlay = useCallback(() => {
+    if (ended) {
+      setEnded(false);
+      player.replay();
+      return;
+    }
+    if (isPlaying) player.pause();
+    else player.play();
+    setControlsVisible(true);
+    if (!isPlaying) scheduleHide();
+  }, [ended, isPlaying, player, scheduleHide]);
+
+  const toggleFullscreen = useCallback(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+        return;
+      }
+      const host = screenRef.current as unknown as { requestFullscreen?: () => Promise<void> } | null;
+      if (host?.requestFullscreen) {
+        void host.requestFullscreen().catch(() => undefined);
+        return;
+      }
+    }
+    if (Platform.OS === 'web' || isTVDevice) return;
+    // Rotate MainActivity in-place inside CINE's PlayerScreen instead of calling
+    // VideoView.enterFullscreen() (which launches Expo's raw FullscreenPlayerActivity).
+    const targetLock = isLandscape
+      ? ScreenOrientation.OrientationLock.PORTRAIT_UP
+      : ScreenOrientation.OrientationLock.LANDSCAPE;
+    void ScreenOrientation.lockAsync(targetLock).catch(() => undefined);
+    setControlsVisible(true);
+    scheduleHide();
+  }, [isLandscape, scheduleHide]);
+
+  // Restore system auto-rotation when leaving the player screen.
+  useEffect(() => {
+    if (Platform.OS === 'web' || isTVDevice) return;
+    return () => {
+      void ScreenOrientation.unlockAsync().catch(() => undefined);
+    };
+  }, []);
+
+  const seekToRatio = useCallback(
+    (ratio: number) => {
+      if (duration <= 0) return;
+      setEnded(false);
+      // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+      player.currentTime = Math.min(Math.max(ratio, 0), 1) * duration;
+    },
+    [duration, player],
+  );
+
+  const retry = () => {
+    if (!source) return;
+    startedRef.current = false;
+    setEnded(false);
+    void player.replaceAsync(source).then(() => player.play());
+  };
+
+  // Desktop keyboard shortcuts (web/Tauri). Never hijack typing in inputs.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (settingsOpen) return; // Escape handled by the settings panel
+      switch (event.key) {
+        case ' ':
+        case 'k':
+          event.preventDefault();
+          togglePlay();
+          break;
+        case 'ArrowLeft':
+          player.seekBy(-10);
+          setControlsVisible(true);
+          break;
+        case 'ArrowRight':
+          player.seekBy(10);
+          setControlsVisible(true);
+          break;
+        case 'f':
+        case 'F':
+          toggleFullscreen();
+          break;
+        case 'm':
+        case 'M':
+          player.muted = !player.muted;
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [player, settingsOpen, toggleFullscreen, togglePlay]);
+
+  const showControls = controlsVisible || !isPlaying || settingsOpen || ended || status === 'error';
+  const [controlsOpacity] = useState(() => new Animated.Value(1));
+  const [controlsMounted, setControlsMounted] = useState(true);
+  useEffect(() => {
+    let cancelled = false;
+    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+      if (cancelled) return;
+      if (showControls) setControlsMounted(true);
+      Animated.timing(controlsOpacity, {
+        toValue: showControls ? 1 : 0,
+        duration: reduce ? 0 : glass.fadeDurationMs,
+        // React-native-web has no native animated module and warns on true.
+        useNativeDriver: Platform.OS !== 'web',
+      }).start(({ finished }) => {
+        if (finished && !showControls) setControlsMounted(false);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showControls, controlsOpacity]);
+  const loading = status === 'loading' || status === 'idle';
+
+  if (!request) {
+    return (
+      <View style={styles.screen}>
+        <StatusBar style="light" hidden={isLandscape} hideTransitionAnimation="fade" />
+        <View style={styles.centerState}>
+          <Text style={styles.stateText}>{t('playerNoSource')}</Text>
+          <FocusPressable
+            accessibilityRole="button"
+            accessibilityLabel={t('goBack')}
+            onPress={() => router.back()}
+            style={({ pressed }) => [styles.stateButton, pressed && styles.pressed]}>
+            <Text style={styles.stateButtonText}>{t('back')}</Text>
+          </FocusPressable>
+        </View>
+      </View>
+    );
+  }
+
+  const horizontalInset = Math.max(insets.left, insets.right, spacing.lg);
+  const topPadding = isLandscape ? Math.max(insets.top, spacing.md) : insets.top + spacing.md;
+  const bottomPadding = isLandscape
+    ? Math.max(insets.bottom, spacing.md)
+    : insets.bottom + spacing.md;
+
+  return (
+    <View ref={screenRef} style={styles.screen}>
+      <StatusBar style="light" hidden={isLandscape} hideTransitionAnimation="fade" />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.video,
+          {
+            transform: [
+              { translateX: panXAnim },
+              { translateY: panYAnim },
+              { scale: zoomAnim },
+            ],
+          },
+        ]}>
+        <VideoView
+          player={player}
+          style={styles.video}
+          surfaceType={Platform.OS === 'android' ? 'textureView' : undefined}
+          contentFit="contain"
+          nativeControls={false}
+          controllerAutoShow={false}
+          fullscreenOptions={{ enable: false }}
+          allowsPictureInPicture={false}
+          playsInline
+        />
+      </Animated.View>
+
+      {/* Gesture layer: tap toggles controls, long press opens settings, pinch zooms. */}
+      <View {...gestureResponder.panHandlers} style={StyleSheet.absoluteFill} />
+
+      {loading ? (
+        <View pointerEvents="none" style={styles.centerState}>
+          <ActivityIndicator size="large" color={colors.accent} />
+          <Text style={styles.loadingText}>{t('playerLoading')}</Text>
+        </View>
+      ) : null}
+
+      {status === 'error' ? (
+        <View style={styles.centerState}>
+          <Text style={styles.stateText}>{t('playerError')}</Text>
+          {error?.message ? (
+            <Text numberOfLines={2} style={styles.errorDetail}>
+              {error.message}
+            </Text>
+          ) : null}
+          <FocusPressable
+            accessibilityRole="button"
+            accessibilityLabel={t('playerRetry')}
+            onPress={retry}
+            style={({ pressed }) => [styles.stateButton, pressed && styles.pressed]}>
+            <Text style={styles.stateButtonText}>{t('playerRetry')}</Text>
+          </FocusPressable>
+        </View>
+      ) : null}
+
+      {ended && status !== 'error' ? (
+        <View style={styles.centerState}>
+          <Text style={styles.stateText}>{t('playerEnded')}</Text>
+          <FocusPressable
+            accessibilityRole="button"
+            accessibilityLabel={t('playerReplay')}
+            onPress={togglePlay}
+            style={({ pressed }) => [styles.stateButton, pressed && styles.pressed]}>
+            <Text style={styles.stateButtonText}>{t('playerReplay')}</Text>
+          </FocusPressable>
+        </View>
+      ) : null}
+
+      {controlsMounted && status !== 'error' ? (
+        <Animated.View
+          pointerEvents={showControls ? 'box-none' : 'none'}
+          style={[StyleSheet.absoluteFill, { opacity: controlsOpacity }]}>
+          <View
+            style={[
+              styles.topBar,
+              {
+                paddingTop: topPadding,
+                paddingHorizontal: horizontalInset,
+              },
+            ]}>
+            <ControlButton label={t('goBack')} onPress={() => router.back()}>
+              <ChevronIcon flipped={isRTL} />
+            </ControlButton>
+            <View style={styles.titleBlock}>
+              <Text numberOfLines={1} style={styles.title}>
+                {request.title}
+              </Text>
+              {request.subtitle ? (
+                <Text numberOfLines={1} style={styles.subtitle}>
+                  {request.subtitle}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View {...LTR_DIR} style={[styles.centerControls, LTR_STYLE]}>
+            <ControlButton
+              large
+              label={t('playerRewind')}
+              onPress={() => {
+                player.seekBy(-10);
+                scheduleHide();
+              }}>
+              <SeekIcon direction="back" />
+            </ControlButton>
+            <ControlButton
+              large
+              primary
+              label={isPlaying ? t('playerPause') : t('playerPlay')}
+              onPress={togglePlay}>
+              {isPlaying ? (
+                <PauseIcon size={34} color={colors.textPrimary} filled />
+              ) : (
+                <PlayIcon size={34} color={colors.textPrimary} filled />
+              )}
+            </ControlButton>
+            <ControlButton
+              large
+              label={t('playerForward')}
+              onPress={() => {
+                player.seekBy(10);
+                scheduleHide();
+              }}>
+              <SeekIcon direction="forward" />
+            </ControlButton>
+          </View>
+
+          <View
+            {...LTR_DIR}
+            style={[
+              styles.bottomBar,
+              LTR_STYLE,
+              {
+                paddingHorizontal: horizontalInset,
+                paddingBottom: bottomPadding,
+              },
+            ]}>
+            <SeekBar
+              ratio={duration > 0 ? Math.min(position / duration, 1) : 0}
+              bufferedRatio={duration > 0 && buffered > 0 ? Math.min(buffered / duration, 1) : 0}
+              label={t('playerSeek')}
+              onScrub={setScrubRatio}
+              onSeek={(ratio) => {
+                setScrubRatio(null);
+                seekToRatio(ratio);
+                scheduleHide();
+              }}
+            />
+            <View style={styles.bottomRow}>
+              <Text style={styles.timeText}>
+                {formatTime(position)} / {formatTime(duration)}
+              </Text>
+              <View style={styles.bottomActions}>
+                <ControlButton
+                  label={t('playerFullscreen')}
+                  onPress={toggleFullscreen}
+                  onLongPress={openSettings}>
+                  <FullscreenIcon />
+                </ControlButton>
+              </View>
+            </View>
+          </View>
+        </Animated.View>
+      ) : null}
+
+      {settingsView ? (
+        <SettingsPanel
+          initialView={settingsView}
+          rate={playbackRate}
+          onRate={(rate) => {
+            // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+            player.playbackRate = rate;
+          }}
+          subtitleTracks={availableSubtitleTracks}
+          subtitleTrack={subtitleTrack}
+          onSubtitle={(track) => {
+            // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+            player.subtitleTrack = track;
+          }}
+          audioTracks={availableAudioTracks}
+          audioTrack={audioTrack}
+          onAudio={(track) => {
+            // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+            player.audioTrack = track;
+          }}
+          onClose={() => setSettingsView(null)}
+          bottomInset={insets.bottom}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function ControlButton({
+  label,
+  onPress,
+  onLongPress,
+  large,
+  primary,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  onLongPress?: () => void;
+  large?: boolean;
+  primary?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <FocusPressable
+      tvPreferredFocus={primary}
+      focusScale={1.1}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.control,
+        large && styles.controlLarge,
+        primary && styles.controlPrimary,
+        pressed && styles.pressed,
+      ]}>
+      {children}
+    </FocusPressable>
+  );
+}
+
+function ratioAt(width: number, x: number): number {
+  return width > 0 ? Math.min(Math.max(x / width, 0), 1) : 0;
+}
+
+function SeekBar({
+  ratio,
+  bufferedRatio,
+  label,
+  onScrub,
+  onSeek,
+}: {
+  ratio: number;
+  bufferedRatio: number;
+  label: string;
+  onScrub: (ratio: number | null) => void;
+  onSeek: (ratio: number) => void;
+}) {
+  const widthRef = useRef(0);
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    widthRef.current = event.nativeEvent.layout.width;
+  };
+
+  return (
+    <View
+      accessibilityRole="adjustable"
+      accessibilityLabel={label}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === 'increment') onSeek(Math.min(ratio + 0.05, 1));
+        if (event.nativeEvent.actionName === 'decrement') onSeek(Math.max(ratio - 0.05, 0));
+      }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onLayout={onLayout}
+      style={styles.seekHit}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={(event) => onScrub(ratioAt(widthRef.current, event.nativeEvent.locationX))}
+      onResponderMove={(event) => onScrub(ratioAt(widthRef.current, event.nativeEvent.locationX))}
+      onResponderRelease={(event) => onSeek(ratioAt(widthRef.current, event.nativeEvent.locationX))}
+      onResponderTerminate={() => onScrub(null)}>
+      <View style={styles.seekTrack}>
+        <View style={[styles.seekBuffered, { width: `${bufferedRatio * 100}%` }]} />
+        <View style={[styles.seekFill, { width: `${ratio * 100}%` }]} />
+        <View style={[styles.seekThumb, { left: `${ratio * 100}%` }]} />
+      </View>
+    </View>
+  );
+}
+
+type SettingsView = 'main' | 'speed' | 'subtitles' | 'audio' | 'quality';
+
+/**
+ * Player settings: a clean vertical list with no visible close button.
+ * Opened by long-pressing the player screen. Each row opens a secondary
+ * selection view inside the same panel.
+ */
+function SettingsPanel({
+  initialView,
+  rate,
+  onRate,
+  subtitleTracks,
+  subtitleTrack,
+  onSubtitle,
+  audioTracks,
+  audioTrack,
+  onAudio,
+  onClose,
+  bottomInset,
+}: {
+  initialView: SettingsView;
+  rate: number;
+  onRate: (rate: number) => void;
+  subtitleTracks: SubtitleTrack[];
+  subtitleTrack: SubtitleTrack | null;
+  onSubtitle: (track: SubtitleTrack | null) => void;
+  audioTracks: AudioTrack[];
+  audioTrack: AudioTrack | null;
+  onAudio: (track: AudioTrack | null) => void;
+  onClose: () => void;
+  bottomInset: number;
+}) {
+  const { t, isRTL } = useLanguage();
+  const { width, height } = useWindowDimensions();
+  const floating = width >= 768;
+  const compactLandscape = height < 500;
+  const [view, setView] = useState<SettingsView>(initialView);
+  const [dragY, setDragY] = useState(0);
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  const trackLabel = (track: SubtitleTrack | AudioTrack) =>
+    track.label || track.name || track.language;
+  const sameTrack = (a: SubtitleTrack | AudioTrack | null, b: SubtitleTrack | AudioTrack) =>
+    a !== null && a.language === b.language && a.label === b.label;
+
+  // Device Back / Escape: leave the selection view first, then the panel.
+  useEffect(() => {
+    const handleBack = () => {
+      if (viewRef.current !== 'main') setView('main');
+      else onClose();
+      return true;
+    };
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBack);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleBack();
+    };
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('keydown', onKey);
+    }
+    return () => {
+      subscription.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.removeEventListener('keydown', onKey);
+      }
+    };
+  }, [onClose]);
+
+  // Swipe down on the header/grab area only, so scrolling a selection
+  // list never dismisses the panel. Taps pass through (no start claim).
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          gesture.dy > 8 && gesture.dy > Math.abs(gesture.dx),
+        onMoveShouldSetPanResponderCapture: (_event, gesture) =>
+          gesture.dy > 8 && gesture.dy > Math.abs(gesture.dx),
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_event, gesture) => setDragY(Math.max(0, gesture.dy)),
+        onPanResponderRelease: (_event, gesture) => {
+          setDragY(0);
+          if (gesture.dy > 64 || gesture.vy > 0.6) onClose();
+        },
+        onPanResponderTerminate: () => setDragY(0),
+      }),
+    [onClose],
+  );
+
+  const titles: Record<Exclude<SettingsView, 'main'>, string> = {
+    speed: t('playerSpeed'),
+    subtitles: t('playerSubtitles'),
+    audio: t('playerAudio'),
+    quality: t('playerQuality'),
+  };
+
+  const mainRows: {
+    key: Exclude<SettingsView, 'main'>;
+    label: string;
+    value: string;
+    icon: React.ReactNode;
+  }[] = [
+    { key: 'speed', label: t('playerSpeed'), value: `${rate}x`, icon: <SpeedIcon /> },
+    {
+      key: 'subtitles',
+      label: t('playerSubtitles'),
+      value: subtitleTrack ? trackLabel(subtitleTrack) : t('playerOff'),
+      icon: <SubtitlesIcon />,
+    },
+    {
+      key: 'audio',
+      label: t('playerAudio'),
+      value: audioTrack ? trackLabel(audioTrack) : '—',
+      icon: <AudioIcon />,
+    },
+    { key: 'quality', label: t('playerQuality'), value: t('playerAuto'), icon: <QualityIcon /> },
+  ];
+
+  const listMaxHeight = compactLandscape ? Math.max(160, height - 120) : 420;
+
+  return (
+    <View style={[styles.sheetWrap, floating && styles.sheetWrapFloating]}>
+      <Pressable accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
+      <GlassSurface
+        variant="sheet"
+        style={{
+          ...styles.sheet,
+          ...(floating ? styles.sheetFloating : null),
+          ...(compactLandscape ? styles.sheetCompactLandscape : null),
+          paddingBottom: floating ? spacing.md : bottomInset + spacing.md,
+          transform: [{ translateY: dragY }],
+        }}>
+        <View {...panResponder.panHandlers}>
+          {!floating ? <View style={styles.grabHandle} /> : null}
+          <View style={styles.sheetHeader}>
+            {view === 'main' ? (
+              <>
+                <SlidersIcon />
+                <Text style={styles.sheetTitle}>{t('playerSettings')}</Text>
+              </>
+            ) : (
+              <>
+                <FocusPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('back')}
+                  onPress={() => setView('main')}
+                  hitSlop={8}
+                  focusScale={1.08}
+                  style={({ pressed }) => [styles.sheetBack, pressed && styles.pressed]}>
+                  <ChevronIcon flipped={isRTL} />
+                </FocusPressable>
+                <Text style={styles.sheetTitle}>{titles[view]}</Text>
+              </>
+            )}
+          </View>
+        </View>
+
+        {view === 'main' ? (
+          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: listMaxHeight }}>
+            {mainRows.map((row, index) => (
+              <FocusPressable
+                key={row.key}
+                accessibilityRole="button"
+                accessibilityLabel={`${row.label}: ${row.value}`}
+                onPress={() => setView(row.key)}
+                focusScale={1}
+                style={({ pressed }) => [
+                  styles.settingRow,
+                  index > 0 && styles.settingRowDivider,
+                  pressed && styles.pressed,
+                ]}>
+                <View style={styles.settingRowIcon}>{row.icon}</View>
+                <Text style={styles.settingRowLabel}>{row.label}</Text>
+                <Text numberOfLines={1} style={styles.settingRowValue}>
+                  {row.value}
+                </Text>
+                {isRTL ? (
+                  <ChevronLeftIcon color={colors.textSecondary} size={18} />
+                ) : (
+                  <ChevronRightIcon color={colors.textSecondary} size={18} />
+                )}
+              </FocusPressable>
+            ))}
+          </ScrollView>
+        ) : (
+          <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: listMaxHeight }}>
+            {view === 'speed'
+              ? SPEEDS.map((speed) => (
+                  <SelectionRow
+                    key={speed}
+                    label={`${speed}x`}
+                    selected={Math.abs(rate - speed) < 0.01}
+                    onPress={() => {
+                      onRate(speed);
+                      setView('main');
+                    }}
+                  />
+                ))
+              : null}
+            {view === 'subtitles' ? (
+              <>
+                <SelectionRow
+                  label={t('playerOff')}
+                  selected={subtitleTrack === null}
+                  onPress={() => {
+                    onSubtitle(null);
+                    setView('main');
+                  }}
+                />
+                {subtitleTracks.map((track, index) => (
+                  <SelectionRow
+                    key={`${track.language}-${track.label}-${index}`}
+                    label={trackLabel(track)}
+                    selected={sameTrack(subtitleTrack, track)}
+                    onPress={() => {
+                      onSubtitle(track);
+                      setView('main');
+                    }}
+                  />
+                ))}
+                {subtitleTracks.length === 0 ? (
+                  <Text style={styles.sheetEmpty}>{t('playerNoSubtitles')}</Text>
+                ) : null}
+              </>
+            ) : null}
+            {view === 'audio' ? (
+              audioTracks.length === 0 ? (
+                <Text style={styles.sheetEmpty}>{t('playerNoAudio')}</Text>
+              ) : (
+                audioTracks.map((track, index) => (
+                  <SelectionRow
+                    key={`${track.language}-${track.label}-${index}`}
+                    label={trackLabel(track)}
+                    selected={sameTrack(audioTrack, track)}
+                    onPress={() => {
+                      onAudio(track);
+                      setView('main');
+                    }}
+                  />
+                ))
+              )
+            ) : null}
+            {view === 'quality' ? (
+              <SelectionRow label={t('playerAuto')} selected onPress={() => setView('main')} />
+            ) : null}
+          </ScrollView>
+        )}
+      </GlassSurface>
+    </View>
+  );
+}
+
+function SelectionRow({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <FocusPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      focusScale={1}
+      style={({ pressed }) => [styles.selectionRow, pressed && styles.pressed]}>
+      <Text style={[styles.selectionLabel, selected && styles.selectionLabelSelected]}>
+        {label}
+      </Text>
+      {selected ? <CheckIcon color={colors.textPrimary} size={20} /> : null}
+    </FocusPressable>
+  );
+}
+
+/* Icons: the shared Lucide set, never mirrored except the back chevron. */
+
+const iconColor = colors.textPrimary;
+
+function ChevronIcon({ flipped }: { flipped: boolean }) {
+  return flipped ? (
+    <ChevronRightIcon color={iconColor} size={26} />
+  ) : (
+    <ChevronLeftIcon color={iconColor} size={26} />
+  );
+}
+
+function SeekIcon({ direction }: { direction: 'back' | 'forward' }) {
+  return (
+    <View style={styles.seekIcon}>
+      {direction === 'back' ? (
+        <RewindIcon color={iconColor} size={32} strokeWidth={2} />
+      ) : (
+        <ForwardIcon color={iconColor} size={32} strokeWidth={2} />
+      )}
+      <Text style={styles.seekIconText}>10</Text>
+    </View>
+  );
+}
+
+function SlidersIcon() {
+  return <SlidersGlyph color={iconColor} size={22} strokeWidth={2} />;
+}
+
+function SubtitlesIcon() {
+  return <CaptionsGlyph color={iconColor} size={24} strokeWidth={2} />;
+}
+
+function SpeedIcon() {
+  return <SpeedGlyph color={iconColor} size={22} strokeWidth={2} />;
+}
+
+function AudioIcon() {
+  return <AudioGlyph color={iconColor} size={22} strokeWidth={2} />;
+}
+
+function QualityIcon() {
+  return <QualityGlyph color={iconColor} size={22} strokeWidth={2} />;
+}
+
+function FullscreenIcon() {
+  return <FullscreenGlyph color={iconColor} size={24} strokeWidth={2} />;
+}
+
+/**
+ * Transport controls read left to right in both languages. Web takes a `dir`
+ * prop (react-native-web rejects `direction` in styles); native takes the
+ * `direction` style.
+ */
+const LTR_DIR = Platform.OS === 'web' ? { dir: 'ltr' as const } : {};
+const LTR_STYLE = Platform.OS === 'web' ? null : ({ direction: 'ltr' } as const);
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  video: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    // Explicit size: on web the underlying <video> otherwise keeps its
+    // intrinsic dimensions and overflows instead of letterboxing.
+    width: '100%',
+    height: '100%',
+  },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.md,
+  },
+  titleBlock: {
+    flex: 1,
+  },
+  title: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  subtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    marginTop: 2,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  centerControls: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xl,
+    pointerEvents: 'box-none',
+  },
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+  },
+  bottomActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  timeText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  control: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.capsule,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  controlLarge: {
+    width: 56,
+    height: 56,
+  },
+  controlPrimary: {
+    width: 68,
+    height: 68,
+  },
+  seekIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekIconText: {
+    position: 'absolute',
+    bottom: -2,
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  seekHit: {
+    height: 28,
+    justifyContent: 'center',
+  },
+  seekTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    overflow: 'visible',
+    justifyContent: 'center',
+  },
+  seekBuffered: {
+    position: 'absolute',
+    left: 0,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+  },
+  seekFill: {
+    position: 'absolute',
+    left: 0,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.accent,
+  },
+  seekThumb: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    marginLeft: -7,
+    backgroundColor: colors.textPrimary,
+  },
+  centerState: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+  },
+  stateText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    textAlign: 'center',
+  },
+  errorDetail: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    textAlign: 'center',
+  },
+  loadingText: {
+    fontSize: 14,
+    color: colors.textSecondary,
+  },
+  stateButton: {
+    backgroundColor: colors.accent,
+    borderRadius: radii.capsule,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+  },
+  stateButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.onAccent,
+  },
+  sheetWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  sheetWrapFloating: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    borderTopLeftRadius: radii.lg,
+    borderTopRightRadius: radii.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    maxHeight: '78%',
+  },
+  sheetFloating: {
+    maxWidth: 480,
+    borderRadius: radii.lg,
+    paddingTop: spacing.lg,
+  },
+  sheetCompactLandscape: {
+    maxHeight: '88%',
+  },
+  grabHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    marginBottom: spacing.md,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingBottom: spacing.md,
+  },
+  sheetTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  sheetBack: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.capsule,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginStart: -spacing.sm,
+  },
+  settingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 58,
+    paddingVertical: spacing.md,
+  },
+  settingRowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.separator ?? colors.border,
+  },
+  settingRowIcon: {
+    width: 28,
+    alignItems: 'center',
+  },
+  settingRowLabel: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  settingRowValue: {
+    maxWidth: '40%',
+    fontSize: 15,
+    color: colors.textSecondary,
+  },
+  selectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    minHeight: 54,
+    paddingVertical: spacing.md,
+  },
+  selectionLabel: {
+    flex: 1,
+    fontSize: 16,
+    color: colors.textPrimary,
+  },
+  selectionLabelSelected: {
+    fontWeight: '700',
+    color: colors.accentText,
+  },
+  sheetEmpty: {
+    fontSize: 15,
+    color: colors.textSecondary,
+    paddingVertical: spacing.md,
+  },
+  pressed: {
+    opacity: glass.pressedOpacity,
+  },
+});
