@@ -105,7 +105,7 @@ function CINENavigationRail(props: BottomTabBarProps) {
       <GlassSurface variant="standard" style={styles.railAnimated}>
         <Text style={styles.railBrand}>CINE</Text>
         {items.map((item) => {
-          const color = item.focused ? colors.accentText : colors.textSecondary;
+          const color = item.focused ? colors.textPrimary : colors.textSecondary;
           return (
             <FocusPressable
               key={item.key}
@@ -275,7 +275,7 @@ function TabButton({ routeName, label, focused, onPress, onLongPress, reduceMoti
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
-  const color = focused ? colors.accentText : colors.textSecondary;
+  const color = focused ? colors.textPrimary : colors.textSecondary;
 
   return (
     <FocusPressable
@@ -343,9 +343,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   railItemActive: {
-    backgroundColor: colors.indicator,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
+    backgroundColor: 'rgba(255, 255, 255, 0.17)',
   },
   railItemPressed: {
     opacity: 0.65,
@@ -405,13 +403,13 @@ const styles = StyleSheet.create({
   },
   indicator: {
     position: 'absolute',
-    top: navigation.barInnerPadding,
+    top: 4,
+    bottom: 4,
     left: navigation.barInnerPadding,
-    height: navigation.indicatorHeight,
     borderRadius: radii.capsule,
-    backgroundColor: colors.indicator,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.glassBorder,
+    // Solid filled tab restyle: one lighter pill highlight sits behind the
+    // icon and label of the active tab.
+    backgroundColor: 'rgba(255, 255, 255, 0.17)',
   },
   tab: {
     flex: 1,

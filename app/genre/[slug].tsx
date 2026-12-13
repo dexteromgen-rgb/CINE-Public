@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GenreResultsScreen } from '@/components/library/GenreResultsScreen';
+import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import type { ContentTypeFilter } from '@/components/library/ContentTypeSelector';
 import { useCatalogue } from '@/data/catalogue';
 import { useLanguage } from '@/i18n/LanguageProvider';
@@ -30,7 +31,14 @@ export default function GenreRoute() {
           accessibilityLabel={t('backToLibrary')}
           onPress={() => router.back()}
           style={styles.backButton}>
-          <View style={styles.backRow}><Text style={styles.backText}>{isRTL ? '›' : '‹'}</Text><Text style={styles.backText}>{t('libraryBack')}</Text></View>
+          <View style={styles.backRow}>
+            {isRTL ? (
+              <ChevronRightIcon color={colors.textSecondary} size={16} />
+            ) : (
+              <ChevronLeftIcon color={colors.textSecondary} size={16} />
+            )}
+            <Text style={styles.backText}>{t('libraryBack')}</Text>
+          </View>
         </Pressable>
       </View>
     );
