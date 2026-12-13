@@ -30,7 +30,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ForwardIcon,
-  FullscreenIcon as FullscreenGlyph,
+  FullscreenIcon as FullscreenBaseIcon,
   QualityIcon as QualityGlyph,
   RewindIcon,
   SlidersIcon as SlidersGlyph,
@@ -45,12 +45,16 @@ import { isTVDevice } from '@/theme/responsive';
 import { colors, glass, radii, spacing } from '@/theme/tokens';
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-const HIDE_AFTER_MS = 3000;
+/** Controls auto-hide after ~4s of inactivity while playing. */
+const HIDE_AFTER_MS = 4000;
 /** Remote users need longer before controls vanish. */
 const HIDE_AFTER_MS_TV = 6000;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 3;
 const LONG_PRESS_MS = 450;
+/** Two taps within this window count as a double-tap seek. */
+const DOUBLE_TAP_MS = 300;
+const SEEK_STEP_S = 10;
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -292,12 +296,12 @@ export function PlayerScreen({ request }: Props) {
   }, []);
 
   useEffect(() => {
-    if (isPlaying && !settingsOpen && !ended) scheduleHide();
+    if (isPlaying && !settingsOpen && scrubRatio === null && !ended) scheduleHide();
     else if (hideTimer.current) clearTimeout(hideTimer.current);
     return () => {
       if (hideTimer.current) clearTimeout(hideTimer.current);
     };
-  }, [ended, isPlaying, scheduleHide, settingsOpen]);
+  }, [ended, isPlaying, scheduleHide, scrubRatio, settingsOpen]);
 
   const toggleControls = useCallback(() => {
     if (settingsOpen) return;
@@ -313,17 +317,51 @@ export function PlayerScreen({ request }: Props) {
     setSettingsView('main');
   }, []);
 
-  // Video surface gestures: single tap toggles controls, long press opens Settings,
+  /** Bottom-row entry points open the settings panel directly on a view. */
+  const openSettingsAt = useCallback((view: SettingsView) => {
+    setControlsVisible(true);
+    setSettingsView(view);
+  }, []);
+
+  // Double-tap seek zones on the video surface. Repeated double-taps
+  // accumulate because each step starts from the player's live position,
+  // and the target is clamped to the real duration.
+  const [seekFeedback, setSeekFeedback] = useState<{
+    id: number;
+    side: 'back' | 'forward';
+    x: number;
+    y: number;
+  } | null>(null);
+  const feedbackIdRef = useRef(0);
+  const seekByZone = useCallback(
+    // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+    (side: 'back' | 'forward', x: number, y: number) => {
+      const { position: pos, duration: dur } = latestRef.current;
+      if (dur > 0) {
+        const target = Math.min(Math.max(pos + (side === 'back' ? -SEEK_STEP_S : SEEK_STEP_S), 0), dur);
+        setEnded(false);
+        // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+        player.currentTime = target;
+      }
+      feedbackIdRef.current += 1;
+      setSeekFeedback({ id: feedbackIdRef.current, side, x, y });
+    },
+    [player],
+  );
+
+  // Video surface gestures: single tap toggles controls, double-tap on the
+  // left/right seeks -/+10s (center never seeks), long press opens Settings,
   // two-finger pinch zooms in/out (1x–3x), and single-finger drag pans when zoomed.
   const gestureContextRef = useRef({
     width,
     height,
     toggleControls,
     openSettings,
+    seekByZone,
   });
   useEffect(() => {
-    gestureContextRef.current = { width, height, toggleControls, openSettings };
-  }, [height, openSettings, toggleControls, width]);
+    gestureContextRef.current = { width, height, toggleControls, openSettings, seekByZone };
+  }, [height, openSettings, seekByZone, toggleControls, width]);
 
   const gestureResponder = useMemo(() => {
     let startX = 0;
@@ -344,6 +382,42 @@ export function PlayerScreen({ request }: Props) {
     let panStartY = 0;
     let panBaseX = 0;
     let panBaseY = 0;
+
+    let lastTapTime = 0;
+    let tapToggleTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearTapTimer = () => {
+      if (tapToggleTimer) {
+        clearTimeout(tapToggleTimer);
+        tapToggleTimer = null;
+      }
+    };
+
+    /**
+     * A clean single tap toggles controls (delayed so a second tap can turn
+     * it into a double-tap seek). Second tap: left third rewinds, right
+     * third forwards, center just toggles.
+     */
+    const handleTap = (pageX: number) => {
+      // eslint-disable-next-line react-hooks/purity -- event timestamp, not render logic
+      const now = Date.now();
+      if (now - lastTapTime < DOUBLE_TAP_MS) {
+        lastTapTime = 0;
+        clearTapTimer();
+        const ctx = gestureContextRef.current;
+        const vw = ctx.width || 1;
+        if (pageX < vw / 3) ctx.seekByZone('back', pageX, ctx.height / 2);
+        else if (pageX > (2 * vw) / 3) ctx.seekByZone('forward', pageX, ctx.height / 2);
+        else ctx.toggleControls();
+        return;
+      }
+      lastTapTime = now;
+      clearTapTimer();
+      tapToggleTimer = setTimeout(() => {
+        tapToggleTimer = null;
+        gestureContextRef.current.toggleControls();
+      }, DOUBLE_TAP_MS);
+    };
 
     const clearLongPress = () => {
       if (longPressTimer) {
@@ -467,17 +541,19 @@ export function PlayerScreen({ request }: Props) {
           }
         }
       },
-      onPanResponderRelease: () => {
+      onPanResponderRelease: (event) => {
         clearLongPress();
         resetIfNearOne();
         if (!pinching && !moved && !longPressed) {
-          gestureContextRef.current.toggleControls();
+          handleTap(event.nativeEvent.pageX ?? 0);
         }
         pinching = false;
       },
       onPanResponderTerminate: () => {
         clearLongPress();
+        clearTapTimer();
         resetIfNearOne();
+        // eslint-disable-next-line react-hooks/immutability -- PanResponder closure state
         pinching = false;
       },
     });
@@ -585,7 +661,8 @@ export function PlayerScreen({ request }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [player, settingsOpen, toggleFullscreen, togglePlay]);
 
-  const showControls = controlsVisible || !isPlaying || settingsOpen || ended || status === 'error';
+  const showControls =
+    controlsVisible || !isPlaying || settingsOpen || ended || status === 'error' || scrubRatio !== null;
   const [controlsOpacity] = useState(() => new Animated.Value(1));
   const [controlsMounted, setControlsMounted] = useState(true);
   useEffect(() => {
@@ -660,8 +737,18 @@ export function PlayerScreen({ request }: Props) {
         />
       </Animated.View>
 
-      {/* Gesture layer: tap toggles controls, long press opens settings, pinch zooms. */}
+      {/* Gesture layer: tap toggles controls, double-tap seeks, long press opens settings, pinch zooms. */}
       <View {...gestureResponder.panHandlers} style={StyleSheet.absoluteFill} />
+
+      {seekFeedback ? (
+        <SeekFeedback
+          key={seekFeedback.id}
+          side={seekFeedback.side}
+          x={seekFeedback.x}
+          y={height / 2}
+          onDone={() => setSeekFeedback(null)}
+        />
+      ) : null}
 
       {loading ? (
         <View pointerEvents="none" style={styles.centerState}>
@@ -787,10 +874,41 @@ export function PlayerScreen({ request }: Props) {
               </Text>
               <View style={styles.bottomActions}>
                 <ControlButton
+                  label={t('playerSpeed')}
+                  onPress={() => openSettingsAt('speed')}>
+                  <SpeedGlyph color={iconColor} size={22} strokeWidth={2} />
+                </ControlButton>
+                {availableSubtitleTracks.length > 0 ? (
+                  <ControlButton
+                    label={t('playerSubtitles')}
+                    onPress={() => openSettingsAt('subtitles')}>
+                    <CaptionsGlyph color={iconColor} size={24} strokeWidth={2} />
+                  </ControlButton>
+                ) : null}
+                {availableAudioTracks.length > 0 ? (
+                  <ControlButton
+                    label={t('playerAudio')}
+                    onPress={() => openSettingsAt('audio')}>
+                    <AudioGlyph color={iconColor} size={22} strokeWidth={2} />
+                  </ControlButton>
+                ) : null}
+                <ControlButton
+                  label={t('playerSettings')}
+                  onPress={() => openSettingsAt('main')}>
+                  <SlidersGlyph color={iconColor} size={22} strokeWidth={2} />
+                </ControlButton>
+                {source?.contentType === 'hls' ? (
+                  <ControlButton
+                    label={t('playerQuality')}
+                    onPress={() => openSettingsAt('quality')}>
+                    <QualityGlyph color={iconColor} size={22} strokeWidth={2} />
+                  </ControlButton>
+                ) : null}
+                <ControlButton
                   label={t('playerFullscreen')}
                   onPress={toggleFullscreen}
                   onLongPress={openSettings}>
-                  <FullscreenIcon />
+                  <FullscreenGlyph size={24} color={iconColor} />
                 </ControlButton>
               </View>
             </View>
@@ -1234,8 +1352,45 @@ function QualityIcon() {
   return <QualityGlyph color={iconColor} size={22} strokeWidth={2} />;
 }
 
-function FullscreenIcon() {
-  return <FullscreenGlyph color={iconColor} size={24} strokeWidth={2} />;
+function FullscreenGlyph({ size, color }: { size?: number; color?: string }) {
+  return <FullscreenBaseIcon color={color ?? iconColor} size={size ?? 24} strokeWidth={2} />;
+}
+
+/**
+ * Circular +/-10s feedback shown where the user double-tapped. Ripples once
+ * and removes itself; nothing to dismiss.
+ */
+function SeekFeedback({
+  side,
+  x,
+  y,
+  onDone,
+}: {
+  side: 'back' | 'forward';
+  x: number;
+  y: number;
+  onDone: () => void;
+}) {
+  // useState keeps the Animated values out of the refs rule; they never
+  // change identity for the lifetime of this one-shot feedback view.
+  const [scaleAnim] = useState(() => new Animated.Value(0.6));
+  const [opacityAnim] = useState(() => new Animated.Value(0.85));
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(scaleAnim, { toValue: 1.3, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(opacityAnim, { toValue: 0, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
+    ]).start(({ finished }) => {
+      if (finished) onDone();
+    });
+  }, [onDone, opacityAnim, scaleAnim]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.seekFeedback, { left: x - 72, top: y - 72, opacity: opacityAnim, transform: [{ scale: scaleAnim }] }]}>
+      <View style={styles.seekFeedbackRing} />
+      <Text style={styles.seekFeedbackText}>{side === 'back' ? '-10s' : '+10s'}</Text>
+    </Animated.View>
+  );
 }
 
 /**
@@ -1322,6 +1477,32 @@ const styles = StyleSheet.create({
   bottomActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: spacing.xs,
+  },
+  seekFeedback: {
+    position: 'absolute',
+    width: 144,
+    height: 144,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  seekFeedbackRing: {
+    position: 'absolute',
+    width: 144,
+    height: 144,
+    borderRadius: 72,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  seekFeedbackText: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   timeText: {
     fontSize: 14,
