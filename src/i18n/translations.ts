@@ -117,6 +117,9 @@ export const en = {
   completedLabel: 'Completed',
   minutesLeft: '{count} min left',
   resumeLabel: 'Resume {title}',
+  offlineIndicator: 'Offline · Downloads only',
+  offlineEmptyTitle: 'No downloaded videos',
+  offlineEmptyText: 'Connect to the internet to download titles for offline viewing.',
   downloadsEmptyTitle: 'No downloads',
   downloadsEmptyText:
     'Downloaded titles will appear here.',
@@ -347,6 +350,9 @@ export const ar: Record<TranslationKey, string> = {
   completedLabel: 'اكتمل',
   minutesLeft: 'بقي {count} دقيقة',
   resumeLabel: 'استئناف {title}',
+  offlineIndicator: 'غير متصل · التنزيلات فقط',
+  offlineEmptyTitle: 'لا توجد فيديوهات منزّلة',
+  offlineEmptyText: 'اتصل بالإنترنت لتنزيل العناوين للمشاهدة دون اتصال.',
   downloadsEmptyTitle: 'لا تنزيلات',
   downloadsEmptyText:
     'ستظهر العناوين المنزّلة هنا.',

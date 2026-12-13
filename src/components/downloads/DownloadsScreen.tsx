@@ -9,6 +9,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { ContentTypeSelector, type ContentTypeFilter } from '@/components/library/ContentTypeSelector';
 import { PosterArt } from '@/components/home/PosterArt';
+import { useConnectivity } from '@/connectivity';
 import { ProfileIcon } from '@/components/profile/ProfileIcons';
 import { downloadsBytes, freeSpaceBytes, useDownloads, type DownloadRecord } from '@/downloads/manager';
 import { formatBytes } from '@/downloads/format';
@@ -110,6 +111,7 @@ export function DownloadsScreen() {
 
   const used = downloadsBytes(downloads);
   const width = Math.min(availableWidth, contentMaxWidth);
+  const offline = !useConnectivity();
 
   return (
     <ScrollView
@@ -157,6 +159,13 @@ export function DownloadsScreen() {
           ) : null}
         </View>
 
+        {offline ? (
+          <View style={styles.offlinePill}>
+            <View style={styles.offlineDot} />
+            <Text style={styles.offlinePillText}>{t('offlineIndicator')}</Text>
+          </View>
+        ) : null}
+
         {!notificationsOn ? (
           <View style={styles.permissionNote}>
             <Text style={styles.permissionText}>{t('notificationsOff')}</Text>
@@ -177,8 +186,17 @@ export function DownloadsScreen() {
             <View style={styles.emptyIcon}>
               <ProfileIcon name="download" color={colors.textSecondary} size={30} />
             </View>
-            <Text style={styles.emptyTitle}>{t('downloadsEmptyTitle')}</Text>
-            <Text style={styles.emptyText}>{t('downloadsEmptyText')}</Text>
+            {offline ? (
+              <>
+                <Text style={styles.emptyTitle}>{t('offlineEmptyTitle')}</Text>
+                <Text style={styles.emptyText}>{t('offlineEmptyText')}</Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.emptyTitle}>{t('downloadsEmptyTitle')}</Text>
+                <Text style={styles.emptyText}>{t('downloadsEmptyText')}</Text>
+              </>
+            )}
           </View>
         ) : (
           <>
@@ -389,7 +407,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: spacing.xs,
+  },
+  offlinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: spacing.sm,
+    borderRadius: radii.capsule,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+  },
+  offlineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: radii.capsule,
+    backgroundColor: colors.textSecondary,
+  },
+  offlinePillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
   },
   emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   emptyText: {
