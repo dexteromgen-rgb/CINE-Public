@@ -10,6 +10,8 @@ import { startConnectivityMonitoring, useConnectivity } from '@/connectivity';
 import { CatalogueProvider, useCatalogue } from '@/data/catalogue';
 import { DownloadNotificationBridge } from '@/downloads/DownloadNotificationBridge';
 import { LanguageProvider } from '@/i18n/LanguageProvider';
+import { UpdateDialog } from '@/components/settings/UpdateDialog';
+import { useAutoUpdateWatcher } from '@/updates/autoCheck';
 import { colors } from '@/theme/tokens';
 
 // The native splash (pure black, centered CINE logo, configured in app.json)
@@ -55,6 +57,15 @@ function OfflineController() {
   return null;
 }
 
+function UpdatePopup() {
+  // Real automatic detection: launch + throttled foreground checks against
+  // the official source. Renders nothing when up to date, offline, or the
+  // user dismissed this version.
+  const { available, popupVersion, dismiss } = useAutoUpdateWatcher();
+  if (!available || !popupVersion) return null;
+  return <UpdateDialog available={available} onDismiss={() => void dismiss()} />;
+}
+
 export default function RootLayout() {
   // Initialization that must finish before the splash is released is done;
   // fonts are system fonts and Firebase is not used, so one mounted hide is
@@ -87,6 +98,7 @@ export default function RootLayout() {
         <CatalogueProvider>
           <StatusBar style="light" />
           <DownloadNotificationBridge />
+          <UpdatePopup />
           <View style={styles.fill}>{content}</View>
         </CatalogueProvider>
       </SafeAreaProvider>

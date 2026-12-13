@@ -1806,3 +1806,40 @@ behaviour remain pending real hardware, as documented above.
 - GitHub Actions run `49124737519` succeeded; artifact downloaded and published as GitHub Release `v0.2.0` (asset `CINE-0.2.0.apk`, 100,542,102 bytes, SHA-256 `c1af62e633b1e861d7eeace7bf972c0316940fb3a8a591cb44653ca97059d3c6`).
 - R2 `manifest.json` updated to version 0.2.0 / build 2 with the release URL, SHA-256 and size; live worker check returned the new manifest (`updates.json` served 200, no-store). Retention rule intact (2 releases < 3).
 - README rewritten: comprehensive English-only documentation (what CINE is, features, screens, update system, architecture, design identity, image loading, development, build & release, testing).
+
+## Single-screen settings & automatic update system (2026-12-13)
+
+### Settings (already single-screen, verified)
+The settings screen (app/settings.tsx → ProfileSubpages `SettingsScreen`) already renders
+every setting on one scrollable screen — Language, Appearance, Storage & cache, App
+updates — with no subpage navigation to remove. Structure kept; only the manual
+"Check for updates" button was removed (replaced by automatic detection; Settings
+still forces one real check when opened so the status rows are honest).
+
+### Automatic update detection (`src/updates/autoCheck.ts`)
+- `useAutoUpdateWatcher` (root layout): one real check on mount and on every
+  foreground return, throttled to one request per 6 hours (no tight timers, no
+  repeated unnecessary requests). Uses the existing `checkForUpdates` against the
+  official Cloudflare manifest; network failures are swallowed silently and never
+  produce notifications or fake availability.
+- Popup is offered at most once per available version: dismissal persists the
+  version in AsyncStorage; a strictly newer version re-opens the dialog. No
+  mandatory-update blocking: "Later" always works.
+- OTA vs native: expo-updates is not installed, so only native binary updates are
+  ever reported (documented distribution reality). Android uses the verified APK
+  flow; iOS opens the official store URL when published; desktop opens the
+  published installer. No silent installs anywhere.
+
+### Update dialog (`src/components/settings/UpdateDialog.tsx`)
+Premium Liquid Glass modal: app icon, CINE wordmark, "New update available",
+version, release date/size when the manifest provides them, structured
+what's-new notes, prominent Update Now running the real platform flow with
+actual download progress (pause/resume preserved) and honest error notes, plus
+a Later action. Subtle fade+drift entrance. Shown only when status is
+'available' from a real response.
+
+### Tests
+typecheck 0 errors; lint only the 13 pre-existing PlayerScreen refs errors;
+web export passed. Popup lifecycle (dismissed version, newer-version
+re-notification, offline silence) verified by construction against the real
+manifest source; on-device dialog feel and foreground timing need a real phone.

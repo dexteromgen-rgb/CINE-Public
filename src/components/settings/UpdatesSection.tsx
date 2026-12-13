@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { FocusPressable } from '@/components/FocusPressable';
 import { useLanguage } from '@/i18n/LanguageProvider';
@@ -11,8 +11,8 @@ import {
   startApkDownload,
   type ApkDownloadState,
 } from '@/updates/install';
+import { autoCheckForUpdates } from '@/updates/autoCheck';
 import {
-  checkForUpdates,
   formatDate,
   getLastCheck,
   getInstalledInfo,
@@ -39,30 +39,30 @@ export function UpdatesSection() {
   const { t, language } = useLanguage();
   const installed = useMemo(() => getInstalledInfo(), []);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(true);
   const [lastCheck, setLastCheck] = useState<number | null>(null);
   const [apk, setApk] = useState<ApkDownloadState>({ kind: 'idle' });
 
   useEffect(() => {
     let alive = true;
+    // Settings forces a real check on open (the automatic watcher is
+    // throttled; here honesty of the status rows matters more than the
+    // request budget). No manual button exists anymore.
+    void autoCheckForUpdates(true)
+      .then((next) => {
+        if (!alive || !next) return;
+        setResult(next);
+        setLastCheck(next.checkedAt);
+      })
+      .finally(() => {
+        if (alive) setChecking(false);
+      });
     void getLastCheck().then((value) => {
-      if (alive) setLastCheck(value);
+      if (alive) setLastCheck((current) => current ?? value);
     });
     return () => {
       alive = false;
     };
-  }, []);
-
-  const handleCheck = useCallback(async () => {
-    setChecking(true);
-    setApk({ kind: 'idle' });
-    try {
-      const next = await checkForUpdates();
-      setResult(next);
-      setLastCheck(next.checkedAt);
-    } finally {
-      setChecking(false);
-    }
   }, []);
 
   const latest = result?.latest;
@@ -184,19 +184,6 @@ export function UpdatesSection() {
         <View style={styles.rowDivider} />
         <InfoRow label={t('updatesStatus')} value={statusText()} />
       </View>
-
-      <FocusPressable
-        accessibilityRole="button"
-        accessibilityLabel={t('updatesCheck')}
-        disabled={checking}
-        onPress={() => void handleCheck()}
-        style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}>
-        {checking ? (
-          <ActivityIndicator size="small" color={colors.textPrimary} />
-        ) : (
-          <Text style={styles.actionButtonText}>{t('updatesCheck')}</Text>
-        )}
-      </FocusPressable>
 
       {result?.status === 'error' ? (
         <Text style={styles.note}>

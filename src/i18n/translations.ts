@@ -255,6 +255,9 @@ export const en = {
   updatesErrorInvalidText:
     'The update source responded with unexpected data. Nothing was installed and no update is assumed.',
   updatesAvailableTitle: 'Version {version} available',
+  updatesPopupTitle: 'New update available',
+  updatesWhatsNew: "What's new",
+  updatesLater: 'Later',
   updatesReleaseDate: 'Released {date}',
   updatesSize: 'Update size {size}',
   updatesNotesFeatures: 'New features',
@@ -530,6 +533,9 @@ export const ar: Record<TranslationKey, string> = {
   updatesErrorInvalidText:
     'أجاب مصدر التحديثات ببيانات غير متوقعة. لم يُثبَّت أي شيء ولا يُفترض وجود تحديث.',
   updatesAvailableTitle: 'الإصدار {version} متاح',
+  updatesPopupTitle: 'يوجد تحديث جديد',
+  updatesWhatsNew: 'الجديد في هذا الإصدار',
+  updatesLater: 'لاحقاً',
   updatesReleaseDate: 'تاريخ الإصدار {date}',
   updatesSize: 'حجم التحديث {size}',
   updatesNotesFeatures: 'ميزات جديدة',
