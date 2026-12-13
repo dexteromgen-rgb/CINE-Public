@@ -1800,3 +1800,9 @@ Tests run for all four changes: `npm run typecheck` passed; `npm run
 lint` shows only the 13 pre-existing PlayerScreen refs errors; web
 export passed. On-device animation feel, hardware haptics and keyboard
 behaviour remain pending real hardware, as documented above.
+
+### Release 0.2.0 published (2026-12-13)
+
+- GitHub Actions run `49124737519` succeeded; artifact downloaded and published as GitHub Release `v0.2.0` (asset `CINE-0.2.0.apk`, 100,542,102 bytes, SHA-256 `c1af62e633b1e861d7eeace7bf972c0316940fb3a8a591cb44653ca97059d3c6`).
+- R2 `manifest.json` updated to version 0.2.0 / build 2 with the release URL, SHA-256 and size; live worker check returned the new manifest (`updates.json` served 200, no-store). Retention rule intact (2 releases < 3).
+- README rewritten: comprehensive English-only documentation (what CINE is, features, screens, update system, architecture, design identity, image loading, development, build & release, testing).
