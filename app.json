@@ -5,20 +5,37 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon-adaptive-fg.png",
         "backgroundImage": "./assets/app-icon-adaptive-bg.png",
-        "backgroundColor": "#2A0D4F"
-      }
+        "backgroundColor": "#050505"
+      },
+      "icon": "./assets/app-icon-512.png"
     },
     "ios": {
       "bundleIdentifier": "com.cine.app",
       "supportsTablet": true,
-      "icon": "./assets/app-icon-512.png"
+      "icon": "./assets/app-icon-1024.png"
     },
+    "icon": "./assets/app-icon-512.png",
     "name": "CINE",
     "orientation": "default",
     "plugins": [
       "expo-router",
       "expo-localization",
       "expo-video",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000",
+          "dark": {
+            "backgroundColor": "#000000",
+            "image": "./assets/splash-icon.png",
+            "imageWidth": 180,
+            "resizeMode": "contain"
+          }
+        }
+      ],
       [
         "expo-notifications",
         {
@@ -34,7 +51,8 @@
     "version": "0.1.0",
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/favicon.png"
     }
   }
 }
