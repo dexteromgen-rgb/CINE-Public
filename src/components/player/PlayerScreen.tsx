@@ -1384,7 +1384,6 @@ function SeekFeedback({
     <Animated.View
       pointerEvents="none"
       style={[styles.seekFeedback, { left: x - 72, top: y - 72, opacity: opacityAnim, transform: [{ scale: scaleAnim }] }]}>
-      <View style={styles.seekFeedbackRing} />
       <Text style={styles.seekFeedbackText}>{side === 'back' ? '-10s' : '+10s'}</Text>
     </Animated.View>
   );
@@ -1483,15 +1482,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  seekFeedbackRing: {
-    position: 'absolute',
-    width: 144,
-    height: 144,
-    borderRadius: 72,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.55)',
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
-  },
   seekFeedbackText: {
     fontSize: 24,
     fontWeight: '700',
@@ -1513,7 +1503,6 @@ const styles = StyleSheet.create({
   control: {
     width: 44,
     height: 44,
-    borderRadius: radii.capsule,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
@@ -1650,7 +1639,6 @@ const styles = StyleSheet.create({
   sheetBack: {
     width: 36,
     height: 36,
-    borderRadius: radii.capsule,
     alignItems: 'center',
     justifyContent: 'center',
     marginStart: -spacing.sm,

@@ -9,6 +9,7 @@ import { clearAllCaches, formatBytes, getCacheSummary, type CacheSummary } from 
 import { useCatalogue } from '@/data/catalogue';
 import { useLanguage, type Language } from '@/i18n/LanguageProvider';
 import { FocusPressable } from '@/components/FocusPressable';
+import { UpdatesSection } from '@/components/settings/UpdatesSection';
 import { colors, glass, radii, spacing, typography } from '@/theme/tokens';
 
 function Subpage({ title, children }: { title: string; children: ReactNode }) {
@@ -111,6 +112,7 @@ export function SettingsScreen() {
       </View>
 
       <CacheSection />
+      <UpdatesSection />
     </Subpage>
   );
 }

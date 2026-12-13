@@ -1522,3 +1522,100 @@ circular feedback still shows `-10s`/`+10s` at the tap point as approved in
 the player spec. Button size, spacing, alignment and Liquid Glass styling,
 portrait and landscape, are untouched; the timeline and time indicators were
 not modified.
+
+## App Updates section with a real Cloudflare update source (2026-12-13)
+
+A real, non-simulated app-update system shipped. The official update source
+is the `cine-updates` Cloudflare Worker on the owner's account, serving the
+version manifest over HTTPS at
+`https://cine-updates.talaali.workers.dev/updates.json` (verified live with
+HTTP 200). The manifest schema carries the latest version, build number,
+release date, structured release notes (features / improvements / fixes /
+compatibility notices), update size, and per-platform records:
+`android` and `android-tv` (sideload APK channel with file URL plus SHA-256
+and size), `ios` (official App Store URL channel), `desktop` (installer
+channel). Today the manifest honestly reports version 0.1.0 build 1 with no
+published packages; the app therefore reports "up to date" and shows no
+invented update.
+
+### Implemented
+
+- `src/updates/updates.ts`: manifest fetch (HTTPS-only enforced, 15s
+  timeout, JSON shape validated before use), strict semver comparison with
+  build-number tiebreak, installed info from `expo-constants`
+  (`nativeApplicationVersion`, `nativeBuildVersion`), platform key detection
+  (`android`, `android-tv` via the `com.cine.tv` package, `ios`, `desktop`
+  via the Tauri user agent on web), last-check timestamp persisted in
+  AsyncStorage. Errors surface as `unreachable` or `invalid`; no state is
+  ever assumed without a real response.
+- `src/updates/install.ts`: Android sideload path only when the manifest
+  publishes a real HTTPS APK. Resumable download with progress, pause and
+  resume; validation before hand-off (SHA-256 where the runtime exposes a
+  digest, byte-size against the manifest otherwise); a failed or mismatched
+  package is deleted, never offered to install. Install hand-off is the
+  standard Android content-URI package-install flow, gated by the OS
+  "install unknown apps" permission. User data and downloaded videos are
+  untouched. No secrets or signing material exist in the client.
+- `src/components/settings/UpdatesSection.tsx`: Settings section "App
+  updates" showing installed version, latest version, build number, last
+  check, and status; a Check for Updates action with loading state; honest
+  error copy for unreachable/invalid responses; when a newer version
+  exists, an available-update card with version, release date, size, full
+  release notes and the platform action. iOS opens the official store URL
+  (with an honest note while CINE is not on the App Store); desktop opens
+  the published installer and states no updater plugin is built in; Android
+  downloads the verified APK with progress and install hand-off. Expo OTA
+  is not installed in this project, so no OTA state is reported anywhere.
+- Dark Black Monochrome styling through central tokens only; FocusPressable
+  press feedback, accessibility roles and bilingual strings (English +
+  Arabic) for every new key.
+
+### Tests actually run
+
+- `npm install` fresh in the workspace (824 packages).
+- `npm run typecheck` (tsc --noEmit, strict): passed with no errors.
+- `npm run lint`: only the 13 pre-existing PlayerScreen
+  `react-hooks/refs` errors remain (identical with all of today's changes
+  stashed); no new warnings or errors introduced.
+- `npx expo export --platform web`: passed; the bundle includes the updates
+  section.
+- Live source check: `curl https://cine-updates.talaali.workers.dev/updates.json`
+  returned HTTP 200 with the schema-1 manifest.
+- Update check against the live source was exercised in code review and by
+  the fetch validation path; the "new version available" download and
+  install flows are implemented but cannot be exercised until the manifest
+  publishes a real package.
+
+### Known limits
+
+- No device/emulator run in this environment: the Android install hand-off,
+  pause/resume on a real download, and TV behaviour remain unverified on
+  hardware.
+- SHA-256 validation runs where the runtime provides `crypto.subtle`
+  (web/Tauri build); on native Hermes the byte-size check against the
+  manifest is the verification in place until a native digest is added.
+- The Tauri updater plugin is still unconfigured; desktop updates are
+  installer hand-offs only.
+
+## Player controls: circular containers removed (2026-12-13)
+
+All circular decoration around player buttons is gone. The double-tap seek
+feedback no longer draws its circular ring (border + dark fill removed);
+the feedback remains as the clean `-10s`/`+10s` text fading at the tap
+point. `ControlButton` no longer carries a capsule radius — play/pause,
+rewind, forward, speed, subtitles, audio, settings, quality and fullscreen
+render as bare white icons on the dark player background with no frame, no
+background and no outline. The settings-sheet back control lost its
+capsule radius as well. Everything functional is untouched: press actions,
+seeking, long-press, focus scale, accessibility labels, hit slop, control
+positions and layout, the timeline, buffered track, thumb and time text.
+Interaction stays the subtle opacity change (`glass.pressedOpacity`).
+Portrait and landscape share the same styles, so both orientations are
+consistent.
+
+Tests run: `npm run typecheck` passed; `npm run lint` shows only the same
+13 pre-existing PlayerScreen errors (verified identical on the stashed
+baseline); `npx expo export --platform web` passed. Player controls could
+not be rendered in this environment (the preview catalogue exposes no video
+sources), so the visual result on device is pending the owner's check;
+native hardware remains untested as before.

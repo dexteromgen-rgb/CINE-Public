@@ -235,6 +235,48 @@ export const en = {
   downloadError_cancelled: 'Download stopped.',
   notificationsOff: 'Notifications are off, so download progress will not appear in the shade.',
   openNotificationSettings: 'Notification settings',
+  updatesTitle: 'App updates',
+  updatesInstalledVersion: 'Installed version',
+  updatesLatestVersion: 'Latest version',
+  updatesBuildNumber: 'Build number',
+  updatesLastCheck: 'Last update check',
+  updatesNeverChecked: 'Never',
+  updatesStatus: 'Update status',
+  updatesStatusUnknown: 'Not checked yet',
+  updatesStatusUpToDate: 'Up to date',
+  updatesStatusAvailable: 'Update available',
+  updatesChecking: 'Checking…',
+  updatesCheck: 'Check for updates',
+  updatesErrorUnreachable: 'Update service unreachable',
+  updatesErrorInvalid: 'Update service response invalid',
+  updatesErrorUnreachableText:
+    'CINE could not reach the official update source. Check your connection and try again. No update state is assumed.',
+  updatesErrorInvalidText:
+    'The update source responded with unexpected data. Nothing was installed and no update is assumed.',
+  updatesAvailableTitle: 'Version {version} available',
+  updatesReleaseDate: 'Released {date}',
+  updatesSize: 'Update size {size}',
+  updatesNotesFeatures: 'New features',
+  updatesNotesImprovements: 'Improvements',
+  updatesNotesFixes: 'Bug fixes',
+  updatesNotesNotices: 'Compatibility notices',
+  updatesUpdateNow: 'Update now',
+  updatesPause: 'Pause download',
+  updatesResume: 'Resume download',
+  updatesInstallNow: 'Install downloaded update',
+  updatesApkReady: 'The update package was downloaded and verified.',
+  updatesApkInterrupted:
+    'The download was interrupted. Press Resume to continue, or check your connection.',
+  updatesApkInvalid:
+    'The downloaded package did not match the official manifest and was deleted. Nothing was installed.',
+  updatesIosStorePending:
+    'CINE is not published on the App Store yet. Updates will open the official store page once it is available.',
+  updatesAndroidNoFile:
+    'The update package for this channel is not published yet. Check again later.',
+  updatesDesktopManual:
+    'No desktop installer is published in the update source yet. Release details above come from the official source.',
+  updatesUpToDateNote: 'CINE is on the latest version published in the official update source.',
+  updatesSource: 'Official update source: {url}',
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -467,6 +509,48 @@ export const ar: Record<TranslationKey, string> = {
   downloadError_cancelled: 'توقف التحميل.',
   notificationsOff: 'الإشعارات متوقفة، لذلك لن يظهر تقدم التحميل في شريط الإشعارات.',
   openNotificationSettings: 'إعدادات الإشعارات',
+  updatesTitle: 'تحديثات التطبيق',
+  updatesInstalledVersion: 'الإصدار المثبت',
+  updatesLatestVersion: 'أحدث إصدار',
+  updatesBuildNumber: 'رقم الإصدار (Build)',
+  updatesLastCheck: 'آخر فحص للتحديث',
+  updatesNeverChecked: 'لم يحدث بعد',
+  updatesStatus: 'حالة التحديث',
+  updatesStatusUnknown: 'لم يُفحص بعد',
+  updatesStatusUpToDate: 'محدّث حتى آخر إصدار',
+  updatesStatusAvailable: 'يوجد تحديث متاح',
+  updatesChecking: 'جارٍ الفحص…',
+  updatesCheck: 'التحقق من التحديثات',
+  updatesErrorUnreachable: 'تعذّر الوصول لخدمة التحديث',
+  updatesErrorInvalid: 'استجابة خدمة التحديث غير صالحة',
+  updatesErrorUnreachableText:
+    'لم يستطع CINE الوصول إلى مصدر التحديثات الرسمي. تحقق من الاتصال وأعد المحاولة. لا يُفترض أي حالة تحديث من دون رد حقيقي.',
+  updatesErrorInvalidText:
+    'أجاب مصدر التحديثات ببيانات غير متوقعة. لم يُثبَّت أي شيء ولا يُفترض وجود تحديث.',
+  updatesAvailableTitle: 'الإصدار {version} متاح',
+  updatesReleaseDate: 'تاريخ الإصدار {date}',
+  updatesSize: 'حجم التحديث {size}',
+  updatesNotesFeatures: 'ميزات جديدة',
+  updatesNotesImprovements: 'تحسينات',
+  updatesNotesFixes: 'إصلاحات',
+  updatesNotesNotices: 'ملاحظات توافق',
+  updatesUpdateNow: 'تحديث الآن',
+  updatesPause: 'إيقاف التحميل مؤقتاً',
+  updatesResume: 'متابعة التحميل',
+  updatesInstallNow: 'تثبيت التحديث المحمّل',
+  updatesApkReady: 'تم تحميل حزمة التحديث والتحقق منها.',
+  updatesApkInterrupted:
+    'توقف التحميل. اضغط متابعة لاكتماله، أو تحقق من الاتصال.',
+  updatesApkInvalid:
+    'الحزمة المحمّلة لم تطابق ملف التحديثات الرسمي وتم حذفها. لم يُثبَّت أي شيء.',
+  updatesIosStorePending:
+    'تطبيق CINE غير منشور على App Store بعد. عند توفره سيفتح التحديث صفحة المتجر الرسمية.',
+  updatesAndroidNoFile:
+    'حزمة تحديث هذه القناة غير منشورة بعد. أعد الفحص لاحقاً.',
+  updatesDesktopManual:
+    'لا توجد حزمة ديسكتوب منشورة في مصدر التحديثات بعد. تفاصيل الإصدار أعلاه من المصدر الرسمي.',
+  updatesUpToDateNote: 'نسخة CINE لديك هي الأحدث المنشورة في مصدر التحديثات الرسمي.',
+  updatesSource: 'مصدر التحديثات الرسمي: {url}',
 };
 
 export const genreNamesAr: Record<string, string> = {
