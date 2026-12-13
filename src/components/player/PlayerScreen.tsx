@@ -1320,15 +1320,12 @@ function ChevronIcon({ flipped }: { flipped: boolean }) {
 }
 
 function SeekIcon({ direction }: { direction: 'back' | 'forward' }) {
-  return (
-    <View style={styles.seekIcon}>
-      {direction === 'back' ? (
-        <RewindIcon color={iconColor} size={32} strokeWidth={2} />
-      ) : (
-        <ForwardIcon color={iconColor} size={32} strokeWidth={2} />
-      )}
-      <Text style={styles.seekIconText}>10</Text>
-    </View>
+  // No numeric overlay: the arrow symbol alone, per owner order 2026-12-13.
+  // Seeking stays fixed at 10 seconds per press.
+  return direction === 'back' ? (
+    <RewindIcon color={iconColor} size={32} strokeWidth={2} />
+  ) : (
+    <ForwardIcon color={iconColor} size={32} strokeWidth={2} />
   );
 }
 
@@ -1528,17 +1525,6 @@ const styles = StyleSheet.create({
   controlPrimary: {
     width: 68,
     height: 68,
-  },
-  seekIcon: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  seekIconText: {
-    position: 'absolute',
-    bottom: -2,
-    fontSize: 9,
-    fontWeight: '700',
-    color: colors.textPrimary,
   },
   seekHit: {
     height: 28,

@@ -1510,3 +1510,15 @@ Tests run: `npx tsc --noEmit` passed; `CI=1 npx expo export --platform web`
 passed; `npm run lint` shows only the 13 pre-existing PlayerScreen errors,
 nothing introduced. The haptic strength itself is not verified: it needs a
 real phone, see remaining limitations.
+
+## Player seek icons without numbers (2026-12-13)
+
+The rewind and forward
+seek buttons in the player now show the bare Lucide rewind/forward arrows at
+size 32: the numeric `10` overlay was removed from inside the icons, and the
+unused `seekIcon`/`seekIconText` styles with it. The seeking itself is
+unchanged: every press still seeks exactly 10 seconds, and the double-tap
+circular feedback still shows `-10s`/`+10s` at the tap point as approved in
+the player spec. Button size, spacing, alignment and Liquid Glass styling,
+portrait and landscape, are untouched; the timeline and time indicators were
+not modified.
