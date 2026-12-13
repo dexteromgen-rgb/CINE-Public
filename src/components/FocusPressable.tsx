@@ -28,6 +28,8 @@ type Props = Omit<PressableProps, 'style' | 'children'> & {
   children?: ReactNode | ((state: FocusPressableState) => ReactNode);
   /** Scale applied while focused. Use 1 for full-width rows. */
   focusScale?: number;
+  /** Disable the grey focus ring (e.g. player transport buttons). */
+  focusRing?: boolean;
   /**
    * Request initial remote focus (hasTVPreferredFocus). Only forwarded on
    * native; stock RN types do not declare it on Pressable, and web would
@@ -63,6 +65,7 @@ export function FocusPressable({
   style,
   children,
   focusScale = 1.03,
+  focusRing = true,
   tvPreferredFocus,
   hoverLift,
   onFocus,
@@ -83,7 +86,7 @@ export function FocusPressable({
     };
   }, []);
 
-  const showRing = focused && (Platform.OS !== 'web' || keyboard || isTVDevice);
+  const showRing = focusRing && focused && (Platform.OS !== 'web' || keyboard || isTVDevice);
   const state: FocusPressableState = { pressed: false, focused: showRing, hovered };
 
   const tvProps =

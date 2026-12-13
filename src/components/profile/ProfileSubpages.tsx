@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProfileIcon } from '@/components/profile/ProfileIcons';
+import { ProfileIcon, type ProfileIconName } from '@/components/profile/ProfileIcons';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { clearAllCaches, getCacheSummary, type CacheSummary } from '@/cache/manager';
 import { useCatalogue } from '@/data/catalogue';
@@ -47,16 +47,19 @@ function Subpage({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function OptionRow({
+  icon,
   label,
   selected,
   onPress,
 }: {
+  icon?: ProfileIconName;
   label: string;
-  selected: boolean;
+  selected?: boolean;
   onPress?: () => void;
 }) {
   const content = (
     <>
+      {icon ? <ProfileIcon name={icon} color={colors.accent} size={20} /> : null}
       <Text style={styles.optionLabel}>{label}</Text>
       {selected ? <ProfileIcon name="check" color={colors.accent} size={20} /> : null}
     </>
@@ -99,6 +102,7 @@ export function SettingsScreen() {
         {LANGUAGE_OPTIONS.map((option) => (
           <OptionRow
             key={option.value}
+            icon="language"
             label={option.label}
             selected={language === option.value}
             onPress={() => setLanguage(option.value)}
@@ -108,7 +112,7 @@ export function SettingsScreen() {
 
       <Text style={[styles.sectionTitle, styles.sectionSpacing]}>{t('appearance')}</Text>
       <View style={styles.group}>
-        <OptionRow label={t('darkBlack')} selected />
+        <OptionRow icon="appearance" label={t('darkBlack')} selected />
       </View>
 
       <CacheSection />
@@ -222,7 +226,7 @@ function CacheSection() {
           </Text>
         </FocusPressable>
       </View>
-      <Text style={styles.note}>{notice ?? t('cacheClearNote')}</Text>
+      {notice ? <Text style={styles.note}>{notice}</Text> : null}
     </>
   );
 }

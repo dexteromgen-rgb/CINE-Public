@@ -1,4 +1,13 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { FocusPressable } from '@/components/FocusPressable';
 import { DownloadIcon } from '@/components/downloads/DownloadIcons';
@@ -11,6 +20,7 @@ import {
   retryDownload,
   startDownload,
   useDownload,
+  type DownloadRecord,
   type DownloadRequest,
 } from '@/downloads/manager';
 import { playDownload } from '@/downloads/playback';
@@ -19,9 +29,131 @@ import { colors, glass, radii, spacing } from '@/theme/tokens';
 
 /**
  * Individual download action with real state: available, queued,
- * downloading (live percent), paused, completed, failed. Disabled with
- * an explanation when no download source exists.
+ * downloading (live percent), paused, completed, failed. The button's
+ * outer shape, size and position never change — every state animates only
+ * the icon and the progress arc inside it, driven by the real download
+ * manager (never simulated progress). Reduced-motion preferences collapse
+ * the looping/one-shot animations to instant state changes.
  */
+
+const ARC_RADIUS = 11;
+const ARC_STROKE = 2.5;
+const ARC_CIRCUMFERENCE = 2 * Math.PI * ARC_RADIUS;
+
+type DownloadStatus = DownloadRecord['status'] | 'idle';
+
+function useReduceMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled
+      ?.()
+      .then((value) => {
+        if (alive) setReduced(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return reduced;
+}
+
+function useAnimatedValue(initial: number): Animated.Value {
+  const [value] = useState(() => new Animated.Value(initial));
+  return value;
+}
+
+function DownloadGlyph({ status, percent }: { status: DownloadStatus; percent: number | null }) {
+  const arrowOffset = useAnimatedValue(0);
+  const spin = useAnimatedValue(0);
+  const scale = useAnimatedValue(1);
+  const reduced = useReduceMotion();
+
+  const animating = status === 'downloading' || status === 'queued';
+  const showArc = animating || status === 'paused';
+  const progress = percent !== null ? Math.max(0.02, Math.min(1, percent / 100)) : null;
+
+  // Starting feedback: a short downward arrow dip with a gentle scale.
+  useEffect(() => {
+    if (status !== 'queued' || reduced) return;
+    arrowOffset.setValue(0);
+    Animated.sequence([
+      Animated.timing(arrowOffset, { toValue: 3, duration: 140, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(arrowOffset, { toValue: 0, duration: 160, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    ]).start();
+  }, [arrowOffset, reduced, status]);
+
+  // Continuous arc rotation only for the indeterminate case (no real
+  // percent available yet). Real progress renders a static partial arc
+  // that grows with the actual byte count — no invented percentage.
+  useEffect(() => {
+    if (animating && progress === null && !reduced) {
+      const loop = Animated.loop(
+        Animated.timing(spin, { toValue: 1, duration: 1100, easing: Easing.linear, useNativeDriver: true }),
+      );
+      loop.start();
+      return () => loop.stop();
+    }
+    spin.setValue(0);
+    return undefined;
+  }, [animating, progress, reduced, spin]);
+
+  // Subtle press-scale completion feedback.
+  useEffect(() => {
+    if (status !== 'completed' || reduced) return;
+    Animated.sequence([
+      Animated.timing(scale, { toValue: 1.15, duration: 150, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(scale, { toValue: 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+    ]).start();
+  }, [reduced, scale, status]);
+
+  const spinRotation = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const icon =
+    status === 'completed'
+      ? 'check'
+      : status === 'failed'
+        ? 'history'
+        : 'download';
+
+  return (
+    <View style={styles.glyphBox}>
+      {showArc ? (
+        <Animated.View style={{ transform: [{ rotate: spinRotation }], position: 'absolute' }}>
+          <Svg width={28} height={28} viewBox="0 0 28 28">
+            <Circle
+              cx={14}
+              cy={14}
+              r={ARC_RADIUS}
+              stroke={colors.border}
+              strokeWidth={ARC_STROKE}
+              fill="none"
+            />
+            <Circle
+              cx={14}
+              cy={14}
+              r={ARC_RADIUS}
+              stroke={colors.accent}
+              strokeWidth={ARC_STROKE}
+              fill="none"
+              strokeLinecap="round"
+              strokeDasharray={`${(progress ?? 0.25) * ARC_CIRCUMFERENCE} ${ARC_CIRCUMFERENCE}`}
+              transform="rotate(-90 14 14)"
+            />
+          </Svg>
+        </Animated.View>
+      ) : null}
+      <Animated.View
+        style={[
+          styles.glyph,
+          icon !== 'check' && { transform: [{ translateY: arrowOffset }, { scale }] },
+        ]}>
+        <ProfileIcon name={icon} color={colors.textPrimary} size={16} />
+      </Animated.View>
+    </View>
+  );
+}
+
 export function DownloadButton({
   request,
   onPlayDownloaded,
@@ -65,29 +197,39 @@ export function DownloadButton({
             ? t('downloadCompleted')
             : t('downloadFailed');
 
+  const busy = record?.status === 'downloading' || record?.status === 'queued';
   const mainAction = !record
     ? () => startDownload(request)
-    : record.status === 'downloading' || record.status === 'queued'
+    : busy
       ? () => pauseDownload(request.id)
       : record.status === 'paused'
         ? () => resumeDownload(request.id)
         : record.status === 'failed'
           ? () => retryDownload(request.id)
-          : async () => {
-              // Verified local playback: the manager checks the file first.
-              const result = await playDownload(record);
-              if (!result.ok && record.localUri) onPlayDownloaded?.(record.localUri);
-            };
+          : record.status === 'completed'
+            ? async () => {
+                // Verified local playback: the manager checks the file first.
+                const result = await playDownload(record);
+                if (!result.ok && record.localUri) onPlayDownloaded?.(record.localUri);
+              }
+            : () => {
+                // Start once: repeated taps while queued/downloading are
+                // handled above; a second start on a fresh record is the
+                // real user intent, the manager dedupes by request id.
+                startDownload(request);
+              };
 
   const mainLabel = !record
     ? t('downloadEpisode')
-    : record.status === 'downloading' || record.status === 'queued'
+    : busy
       ? t('downloadPause')
       : record.status === 'paused'
         ? t('downloadResume')
         : record.status === 'failed'
           ? t('downloadRetry')
-          : t('downloadPlay');
+          : record.status === 'completed'
+            ? t('downloadPlay')
+            : t('downloadEpisode');
 
   return (
     <View style={styles.wrap}>
@@ -100,10 +242,9 @@ export function DownloadButton({
           hovered && styles.hovered,
           pressed && styles.pressed,
         ]}>
-        <ProfileIcon
-          name={record?.status === 'completed' ? 'check' : 'download'}
-          color={colors.textPrimary}
-          size={18}
+        <DownloadGlyph
+          status={record?.status ?? 'idle'}
+          percent={percent}
         />
         <Text style={styles.label}>{statusLabel}</Text>
       </FocusPressable>
@@ -127,11 +268,6 @@ export function DownloadButton({
           <DownloadIcon name="trash" color={colors.textTertiary} size={16} />
         </FocusPressable>
       ) : null}
-      {record && (record.status === 'downloading' || record.status === 'paused') ? (
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${percent ?? 0}%` }]} />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -139,7 +275,6 @@ export function DownloadButton({
 const styles = StyleSheet.create({
   wrap: {
     alignItems: 'flex-end',
-    gap: spacing.xs,
   },
   button: {
     flexDirection: 'row',
@@ -166,27 +301,22 @@ const styles = StyleSheet.create({
   disabledLabel: {
     color: colors.textTertiary,
   },
+  glyphBox: {
+    width: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  glyph: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   cancel: {
     width: 28,
     height: 28,
     borderRadius: radii.capsule,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  cancelText: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  progressTrack: {
-    width: 96,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: colors.border,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colors.accent,
   },
   pressed: {
     opacity: glass.pressedOpacity,

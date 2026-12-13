@@ -1740,3 +1740,63 @@ fix inputs staying hidden behind the keyboard.
   (first/last input focus, Next between fields, validation with keyboard
   open, submit, layout restore, small/large phones, landscape) is
   pending the owner's run.
+
+## Player, auth toggle, Settings organization, download animation (2026-12-13)
+
+### Player: focus ring removed from transport buttons
+
+`FocusPressable` gained a `focusRing` prop (default on, so every other
+surface keeps its keyboard/TV focus outline). `ControlButton` passes
+`focusRing={false}`, so the Play/Pause button — and rewind/forward and
+the bottom actions — render as bare icons with no square outline, frame,
+or background in any state (portrait, landscape, TV or desktop keyboard
+focus). Play/pause functionality, sizing and positions unchanged.
+
+### Authentication: password visibility toggle
+
+The password field gained an inline Show/Hide toggle (`secureTextEntry`
+bound to state, bilingual `showPassword`/`hidePassword` strings,
+accessible as a button with a selected state). The input flexes so the
+toggle never pushes it out of the capsule; the keyboard fixes from the
+previous section are unchanged.
+
+### Settings: organized, descriptive text removed
+
+- Rows now carry monochrome icons (language, appearance) with short
+  titles and trailing check marks; group structure (Language /
+  Appearance / Storage & cache / App updates) and row heights are
+  consistent.
+- Removed filler copy: the storage section no longer shows the standing
+  "what is cleared" paragraph (only a transient result notice after an
+  action), and the updates section no longer shows the standing
+  "up to date" sentence or the update-source URL footer. Error messages
+  and real status values remain — they are functional feedback, not
+  decoration. No settings were invented, removed, or rebehaved.
+
+### Downloads: premium button animation
+
+`DownloadButton` keeps exactly the same capsule, size, position and
+label across all states; only the icon area animates:
+
+- Idle: clean download glyph.
+- Start: short downward arrow dip + subtle scale (140/160 ms), then the
+  arc appears.
+- Downloading: circular SVG stroke arc around the glyph. When the real
+  byte counts expose a percent, the arc reflects it exactly
+  (`strokeDasharray` from actual progress); before the total is known it
+  runs a slow (1.1 s) indeterminate rotation — never a fake percentage.
+- Paused: rotation stops, arc freezes at the real progress.
+- Completed: brief restrained scale pulse with a check glyph.
+- Failed: retry (history) glyph, ready for the existing retry action.
+- All states are driven by the real download manager record; the
+  pressing still pauses/resumes/cancels/retries as before and repeated
+  taps cannot double-start a download (busy states route to pause).
+- `AccessibilityInfo.isReduceMotionEnabled` disables the loop and
+  one-shot animations (instant state changes). The per-title progress
+  bar was removed in favour of the arc + percent label so nothing
+  resizes around the button.
+
+Tests run for all four changes: `npm run typecheck` passed; `npm run
+lint` shows only the 13 pre-existing PlayerScreen refs errors; web
+export passed. On-device animation feel, hardware haptics and keyboard
+behaviour remain pending real hardware, as documented above.

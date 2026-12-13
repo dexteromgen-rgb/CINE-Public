@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, Text, View } from 'react-native';
 
 import { FocusPressable } from '@/components/FocusPressable';
 import { useLanguage } from '@/i18n/LanguageProvider';
@@ -16,7 +16,6 @@ import {
   formatDate,
   getLastCheck,
   getInstalledInfo,
-  UPDATES_MANIFEST_URL,
   type UpdateCheckResult,
 } from '@/updates/updates';
 import { colors, glass, radii, spacing, typography } from '@/theme/tokens';
@@ -313,14 +312,6 @@ export function UpdatesSection() {
         </View>
       ) : null}
 
-      {result?.status === 'up_to_date' ? (
-        <Text style={styles.note}>{t('updatesUpToDateNote')}</Text>
-      ) : null}
-
-      <Text style={styles.sourceNote}>
-        {t('updatesSource', { url: UPDATES_MANIFEST_URL.replace('https://', '') })}
-        {Platform.OS === 'web' ? '' : ''}
-      </Text>
     </>
   );
 }

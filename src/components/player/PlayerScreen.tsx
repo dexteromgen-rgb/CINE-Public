@@ -971,6 +971,7 @@ function ControlButton({
     <FocusPressable
       tvPreferredFocus={primary}
       focusScale={1.1}
+      focusRing={false}
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}

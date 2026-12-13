@@ -41,6 +41,7 @@ export function SignInScreen() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showErrors, setShowErrors] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   const usernameMissing = showErrors && username.trim().length === 0;
@@ -131,14 +132,25 @@ export function SignInScreen() {
                 placeholder={t('passwordPlaceholder')}
                 placeholderTextColor={colors.textTertiary}
                 accessibilityLabel={t('passwordPlaceholder')}
-                secureTextEntry
+                secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoCorrect={false}
                 textContentType="password"
                 returnKeyType="done"
                 onSubmitEditing={submit}
-                style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
+                style={[styles.input, styles.inputFlexible, { textAlign: isRTL ? 'right' : 'left' }]}
               />
+              <FocusPressable
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? t('hidePassword') : t('showPassword')}
+                accessibilityState={{ selected: showPassword }}
+                onPress={() => setShowPassword((value) => !value)}
+                hitSlop={8}
+                style={({ pressed }) => [styles.visibilityToggle, pressed && styles.pressed]}>
+                <Text style={styles.visibilityText}>
+                  {showPassword ? t('hidePassword') : t('showPassword')}
+                </Text>
+              </FocusPressable>
             </GlassSurface>
             {passwordMissing ? (
               <Text style={styles.fieldError}>{t('fieldRequired')}</Text>
@@ -254,6 +266,21 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     outlineStyle: 'none',
   } as never,
+  inputFlexible: {
+    flex: 1,
+    minWidth: 0,
+  },
+  visibilityToggle: {
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  visibilityText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
   fieldError: {
     fontSize: 13,
     color: colors.error,
