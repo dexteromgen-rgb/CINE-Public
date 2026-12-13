@@ -17,6 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { FocusPressable } from '@/components/FocusPressable';
+import { tabSelectionHaptic } from '@/feedback/haptics';
 import { useLanguage } from '@/i18n/LanguageProvider';
 import type { TranslationKey } from '@/i18n/translations';
 import { RAIL_MARGIN, RAIL_WIDTH, SIDEBAR_BREAKPOINT, SIDEBAR_WIDTH, useResponsive } from '@/theme/responsive';
@@ -49,7 +50,10 @@ export function CINEFloatingTabBar(props: BottomTabBarProps) {
   return <CINEFloatingCapsule {...props} />;
 }
 
-function useTabItems({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
+function useTabItems(
+  { state, descriptors, emitter, navigateToTab }: BottomTabBarProps,
+  hapticsEnabled = true,
+) {
   const { t } = useLanguage();
   return state.routes.map((route, index) => {
     const focused = state.index === index;
@@ -68,7 +72,10 @@ function useTabItems({ state, descriptors, emitter, navigateToTab }: BottomTabBa
           target: route.key,
           canPreventDefault: true,
         });
-        if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+        if (!focused && !event.defaultPrevented) {
+          if (hapticsEnabled) tabSelectionHaptic();
+          navigateToTab(route.key);
+        }
       },
       onLongPress: () => emitter.emit({ type: 'tabLongPress', target: route.key }),
     };
@@ -78,8 +85,10 @@ function useTabItems({ state, descriptors, emitter, navigateToTab }: BottomTabBa
 function CINENavigationRail(props: BottomTabBarProps) {
   const { isRTL } = useLanguage();
   const { width, sidebarExpanded } = useResponsive();
-  const items = useTabItems(props);
   const canExpand = width >= SIDEBAR_BREAKPOINT;
+  // Haptics for the compact touch rail only; the expanded desktop sidebar is
+  // a pointer surface, so its clicks stay silent.
+  const items = useTabItems(props, !canExpand);
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
@@ -235,6 +244,7 @@ function CINEFloatingCapsule({ state, descriptors, emitter, navigateToTab, inset
                 canPreventDefault: true,
               });
               if (!focused && !event.defaultPrevented) {
+                tabSelectionHaptic();
                 navigateToTab(route.key);
               }
             };
