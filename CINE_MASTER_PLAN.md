@@ -1619,3 +1619,124 @@ baseline); `npx expo export --platform web` passed. Player controls could
 not be rendered in this environment (the preview catalogue exposes no video
 sources), so the visual result on device is pending the owner's check;
 native hardware remains untested as before.
+
+## Image loading simplified; poster cache removed (2026-12-13)
+
+The persistent local poster/thumbnail cache was removed entirely. Posters,
+backdrops and episode stills now load directly from their remote URLs; the
+platform image pipeline (native image cache, browser HTTP cache) is the
+only caching layer. No image files are written to the device by the app,
+so there is no duplicate-image problem, no image index, no eviction
+service and no image statistics to manage.
+
+- Deleted `src/cache/images.ts` (download manager, hash index, LRU trim,
+  stats, clear) and removed it from `cache/manager.ts`
+  (`initializeCaches` no longer warms an image index; `CacheSummary` lost
+  its image fields; `clearAllCaches` clears cache records only).
+- `PosterArt` loads the active remote URL directly (auth headers still
+  applied for API-hosted art), keeps the motif underneath and the fade-in,
+  and keeps the primary → fallback → motif degradation chain. It no longer
+  resolves local files.
+- Settings → Storage & cache now shows the catalogue cache only; the
+  posters row and its strings are gone. English and Arabic strings updated.
+- Video downloads, offline playback, user data, settings and watch history
+  are untouched; `src/cache/store.ts`, `catalogue.ts`, `details.ts` and
+  `recent.ts` (JSON record caches, not images) remain.
+
+Tests run: `npm run typecheck` passed; `npm run lint` clean of new
+warnings (only the 13 pre-existing PlayerScreen errors); web export
+passed. On-device behavior (network image caching warmth per platform)
+not observed on hardware in this environment.
+
+## Dynamic Latest Additions hero banner (2026-12-13)
+
+The single fixed featured card is replaced by a full-bleed horizontal
+hero carousel of the latest additions, driven only by real catalogue
+data — nothing hardcoded.
+
+- Data: `BuiltCatalogue.heroItems` merges `moviesWithTs` and
+  `seriesWithTs` — the same real timestamps the Latest sections use
+  (movies `added`, series `last_modified`/`added`) — sorts newest first,
+  deduplicates titles and caps at 12 so the whole catalogue is never in
+  the carousel. Exposed through the catalogue context as `heroItems`.
+- `src/components/home/HeroBanner.tsx`: horizontal FlatList,
+  `pagingEnabled` with fast deceleration and `getItemLayout` snapping,
+  lazy rendering (`initialNumToRender` 1, batch 1, `windowSize` 3,
+  `removeClippedSubviews`). Minimal pagination dots track the active
+  slide. Replaced `FeaturedContent.tsx` (file deleted; `featured` stays
+  in the data layer for any future use).
+- Full-bleed design: the artwork spans the entire screen width with no
+  rounded corners, margins, borders, card container or background frame.
+  An SVG transparent-to-dark gradient overlay keeps text readable over
+  the backdrop (the real backdrop URL when the source provides one;
+  PosterArt degrades to motif when artwork is missing, so the slide never
+  renders an empty black hole).
+- Slide content: type label (Movie / TV Show), title, year, three-line
+  overview when available, and a single View Details action routed to the
+  existing details screens. No Watch action is shown because watch
+  sources resolve asynchronously on the details screen, not from the
+  catalogue list; no watchlist button, keeping the slide minimal.
+- Responsive: slide size derives from `useWindowDimensions`; layout is
+  identical on phone, tablet, desktop and TV, capped at 460px height.
+- Performance: images load straight from their remote URLs (no local
+  downloads, per the simplified image architecture); lazy mounting
+  prevents offscreen network requests; fixed slide heights prevent
+  layout jumps.
+
+Tests run: `npm run typecheck` passed; `npm run lint` shows only the 13
+pre-existing PlayerScreen errors; `npx expo export --platform web`
+passed. The hero could not be visually exercised in this environment
+(headless Chromium cannot reach the catalogue API), so swipe behaviour,
+RTL and desktop rendering remain to be confirmed by the owner.
+
+## Authentication UI redesign and keyboard visibility fix (2026-12-13)
+
+The sign-in screen was rebuilt for clearer hierarchy and, critically, to
+fix inputs staying hidden behind the keyboard.
+
+### Keyboard fix (the core change)
+
+- The form now lives in a `ScrollView` with
+  `keyboardShouldPersistTaps="handled"` and a `flexGrow: 1` centered
+  content container, so the focused field can always scroll above the
+  keyboard on every platform; tapping inside inputs never dismisses the
+  keyboard.
+- iOS: `KeyboardAvoidingView` padding behavior with `keyboardVerticalOffset`
+  0 (safe area already applied to the scroll insets).
+- Android: `softwareKeyboardLayoutMode: "resize"` is now explicit in
+  `app.json`, and with the scrollable form the focused input rises above
+  the keyboard; no nested avoiding views.
+- Desktop web: the same centered scroll, no mobile-only keyboard
+  behavior, layout stays stable at any width; card is capped at 420.
+- Landscape and small screens: content scrolls instead of clipping; the
+  submit button is reachable by scrolling while the keyboard is open.
+
+### UI redesign (same provider, same flow)
+
+- Visual hierarchy: brand, centered title and subtitle, then labelled
+  fields (uppercase micro-labels above capsule glass inputs), then the
+  primary action. Labels improve alignment in both LTR and RTL.
+- Validation: empty username or password shows a per-field
+  "This field is required" message under the field (new bilingual
+  string `fieldRequired`) that clears as soon as the user types; the
+  provider error (`authError`) now renders in the error colour.
+- Loading state: the submit button shows a spinner with the "Signing in…"
+  label and disables itself; per-field errors keep their visibility with
+  the keyboard open because the form scrolls, not jumps.
+- Primary/secondary distinction: one primary capsule button; no
+  redundant secondary buttons or decorative extras. Dark Black
+  Monochrome and the existing GlassSurface system unchanged.
+- The authentication provider (StarNet credentials), `signIn`,
+  sessions and navigation are untouched.
+
+### Tests actually run
+
+- `npm run typecheck` passed; `npm run lint` shows only the 13
+  pre-existing PlayerScreen errors; `npx expo config` resolves
+  (`softwareKeyboardLayoutMode` accepted); web export passed.
+- Keyboard behaviour was verified against the architecture (resize mode +
+  scroll + iOS padding) but not on hardware: no Android/iOS device or
+  emulator exists in this environment, so the on-device checklist
+  (first/last input focus, Next between fields, validation with keyboard
+  open, submit, layout restore, small/large phones, landscape) is
+  pending the owner's run.

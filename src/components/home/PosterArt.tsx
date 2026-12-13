@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import { getApiBase, getAuthHeaders } from '@/api/starnet';
-import { ensureCachedImage, getCachedImageUriSync } from '@/cache/images';
 
 type Props = {
   id: string;
@@ -19,11 +18,11 @@ const fill = { position: 'absolute' as const, top: 0, left: 0, right: 0, bottom:
 
 /**
  * Poster, backdrop and episode artwork. The monochrome motif is painted
- * immediately underneath, then the real image fades over it from the
- * persistent image cache, so no frame is ever an empty black hole and a
- * restart shows the same poster without waiting for the network. A failed
- * URL degrades to the fallback URL and finally to the motif — never to
- * another title's artwork.
+ * immediately underneath, then the real image fades over it straight from
+ * its remote URL — no local copy is ever made. The platform image pipeline
+ * (native image cache / browser HTTP cache) is the only caching layer. A
+ * failed URL degrades to the fallback URL and finally to the motif — never
+ * to another title's artwork.
  */
 export function PosterArt({
   id,
@@ -47,33 +46,14 @@ export function PosterArt({
   const activeRemote =
     stage === 'primary' ? primaryUri : stage === 'fallback' ? alternateUri : undefined;
 
-  const cachedSync = getCachedImageUriSync(activeRemote);
-  const [asyncCache, setAsyncCache] = useState<{ url: string; uri: string } | null>(null);
-  const resolvedLocal = asyncCache && asyncCache.url === activeRemote ? asyncCache.uri : cachedSync;
   const [failedFor, setFailedFor] = useState<string | null>(null);
-  const localUri = failedFor === activeRemote ? null : resolvedLocal;
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!activeRemote || getCachedImageUriSync(activeRemote)) return;
-    let alive = true;
-    void ensureCachedImage(activeRemote).then((uri) => {
-      if (alive && uri) setAsyncCache({ url: activeRemote, uri });
-    });
-    return () => {
-      alive = false;
-    };
-  }, [activeRemote]);
 
   const loaded = Boolean(activeRemote) && loadedFor === activeRemote;
 
   const handleError = () => {
-    // A stale local file (for example after the OS purged the cache) gets
-    // one chance to load from the network before the next fallback stage.
-    if (localUri && failedFor !== activeRemote) {
-      setFailedFor(activeRemote ?? null);
-      return;
-    }
+    if (failedFor === activeRemote) return;
+    setFailedFor(activeRemote ?? null);
     setStageState((prev) => {
       const current = prev?.key === uriKey ? prev.stage : 'primary';
       if (current === 'primary' && alternateUri) return { key: uriKey, stage: 'fallback' };
@@ -88,11 +68,9 @@ export function PosterArt({
         <Image
           key={activeRemote}
           source={
-            localUri
-              ? { uri: localUri }
-              : activeRemote.startsWith(getApiBase())
-                ? { uri: activeRemote, headers: getAuthHeaders() }
-                : { uri: activeRemote }
+            activeRemote.startsWith(getApiBase())
+              ? { uri: activeRemote, headers: getAuthHeaders() }
+              : { uri: activeRemote }
           }
           style={[fill, loaded ? styles.visible : styles.hidden]}
           resizeMode="cover"

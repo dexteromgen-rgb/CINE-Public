@@ -1,7 +1,8 @@
 {
   "expo": {
-    "android": {
-      "package": "com.cine.app",
+  "android": {
+    "package": "com.cine.app",
+    "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icon-adaptive-fg.png",
         "backgroundImage": "./assets/app-icon-adaptive-bg.png",

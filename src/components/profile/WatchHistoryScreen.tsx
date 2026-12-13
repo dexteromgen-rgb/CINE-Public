@@ -29,9 +29,8 @@ import { colors, glass, radii, spacing, typography } from '@/theme/tokens';
  * saves it with the progress entry, and the card resolves the URL at render
  * time instead of trusting a URL captured when playback started. Episodes use
  * their own still first and fall back to the series poster; movies use the
- * poster. Every image goes through the shared poster cache in
- * `src/images/posterCache.ts`, so history draws instantly after a restart and
- * keeps working offline. Dismissal is outside tap, Back or Escape; there is no
+ * poster. Images load straight from their remote URLs with no local poster
+ * cache. Dismissal is outside tap, Back or Escape; there is no
  * X on the cards, only a small actions menu.
  */
 export function WatchHistoryScreen() {

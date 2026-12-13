@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,9 +18,21 @@ import { useLanguage } from '@/i18n/LanguageProvider';
 import { colors, glass, radii, spacing, typography } from '@/theme/tokens';
 
 /**
- * Pure CINE Dark Black Monochrome sign-in gate. No third-party branding,
- * no ISP panels — strictly CINE typography, Liquid Glass surface, and
- * full keyboard / Android TV D-pad support.
+ * CINE sign-in gate: Dark Black Monochrome, Liquid Glass, keyboard-safe.
+ *
+ * Keyboard handling (the fix): the whole form lives in a ScrollView with
+ * `keyboardShouldPersistTaps="handled"` and a centered `flexGrow` content
+ * container, so every platform can scroll the focused field above the
+ * keyboard instead of leaving it underneath. iOS adds a padding
+ * KeyboardAvoidingView (offset 0 — the safe area already accounts for the
+ * notch); Android and desktop web rely on `softwareKeyboardLayoutMode:
+ * resize` (set explicitly in app.json) plus the scroll, which keeps the
+ * desktop web layout stable with no mobile-only keyboard behavior. Taps
+ * inside inputs never dismiss the keyboard.
+ *
+ * Validation is local and honest: each empty field reports under itself
+ * while the keyboard is open, the provider (StarNet credentials) and its
+ * error surface are unchanged.
  */
 export function SignInScreen() {
   const { t, isRTL } = useLanguage();
@@ -27,93 +40,140 @@ export function SignInScreen() {
   const insets = useSafeAreaInsets();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showErrors, setShowErrors] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
-  const canSubmit = username.trim().length > 0 && password.length > 0 && !signingIn;
+  const usernameMissing = showErrors && username.trim().length === 0;
+  const passwordMissing = showErrors && password.length === 0;
+  const canSubmit =
+    username.trim().length > 0 && password.length > 0 && !signingIn;
 
   const submit = () => {
-    if (!canSubmit) return;
+    if (signingIn) return;
+    if (username.trim().length === 0 || password.length === 0) {
+      setShowErrors(true);
+      return;
+    }
     void signIn(username, password);
   };
+
+  const align = isRTL ? 'right' : 'left';
 
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[
-        styles.screen,
-        {
-          paddingTop: insets.top + spacing.xl,
-          paddingBottom: insets.bottom + spacing.xl,
-        },
-      ]}>
-      <GlassSurface variant="premium" style={styles.card}>
-        <Text style={styles.brand}>CINE</Text>
-        <Text style={[styles.title, { textAlign: isRTL ? 'right' : 'left' }]}>
-          {t('signInTitle')}
-        </Text>
-        <Text style={[styles.subtitle, { textAlign: isRTL ? 'right' : 'left' }]}>
-          {t('signInSubtitle')}
-        </Text>
-
-        <View style={styles.fields}>
-          <GlassSurface variant="control" style={styles.inputWrap}>
-            <TextInput
-              value={username}
-              onChangeText={setUsername}
-              placeholder={t('usernamePlaceholder')}
-              placeholderTextColor={colors.textTertiary}
-              accessibilityLabel={t('usernamePlaceholder')}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="next"
-              onSubmitEditing={() => passwordRef.current?.focus()}
-              style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
-            />
-          </GlassSurface>
-
-          <GlassSurface variant="control" style={styles.inputWrap}>
-            <TextInput
-              ref={passwordRef}
-              value={password}
-              onChangeText={setPassword}
-              placeholder={t('passwordPlaceholder')}
-              placeholderTextColor={colors.textTertiary}
-              accessibilityLabel={t('passwordPlaceholder')}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="done"
-              onSubmitEditing={submit}
-              style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
-            />
-          </GlassSurface>
-        </View>
-
-        {authError ? (
-          <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-            {authError}
+      keyboardVerticalOffset={0}
+      style={styles.screen}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: insets.top + spacing.lg,
+            paddingBottom: insets.bottom + spacing.lg,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
+        showsVerticalScrollIndicator={false}>
+        <GlassSurface variant="premium" style={styles.card}>
+          <Text style={styles.brand}>CINE</Text>
+          <Text style={[styles.title, { textAlign: 'center' }]}>
+            {t('signInTitle')}
           </Text>
-        ) : null}
+          <Text style={[styles.subtitle, { textAlign: 'center' }]}>
+            {t('signInSubtitle')}
+          </Text>
 
-        <FocusPressable
-          tvPreferredFocus
-          accessibilityRole="button"
-          accessibilityLabel={signingIn ? t('signingIn') : t('signInButton')}
-          accessibilityState={{ disabled: !canSubmit }}
-          disabled={!canSubmit}
-          onPress={submit}
-          style={({ pressed }) => [
-            styles.submitButton,
-            !canSubmit && styles.submitDisabled,
-            pressed && canSubmit && styles.pressed,
-          ]}>
-          {signingIn ? (
-            <ActivityIndicator size="small" color={colors.onAccent} />
-          ) : (
-            <Text style={styles.submitText}>{t('signInButton')}</Text>
-          )}
-        </FocusPressable>
-      </GlassSurface>
+          <View style={styles.fields}>
+            <Text style={[styles.fieldLabel, { textAlign: align }]}>
+              {t('usernamePlaceholder')}
+            </Text>
+            <GlassSurface variant="control" style={styles.inputWrap}>
+              <TextInput
+                value={username}
+                onChangeText={(value) => {
+                  setUsername(value);
+                  if (value.trim().length > 0) setShowErrors(false);
+                }}
+                placeholder={t('usernamePlaceholder')}
+                placeholderTextColor={colors.textTertiary}
+                accessibilityLabel={t('usernamePlaceholder')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="username"
+                returnKeyType="next"
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                blurOnSubmit={false}
+                style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
+              />
+            </GlassSurface>
+            {usernameMissing ? (
+              <Text style={styles.fieldError}>{t('fieldRequired')}</Text>
+            ) : null}
+
+            <Text
+              style={[
+                styles.fieldLabel,
+                { textAlign: align },
+                styles.fieldLabelSpacing,
+              ]}>
+              {t('passwordPlaceholder')}
+            </Text>
+            <GlassSurface variant="control" style={styles.inputWrap}>
+              <TextInput
+                ref={passwordRef}
+                value={password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  if (value.length > 0) setShowErrors(false);
+                }}
+                placeholder={t('passwordPlaceholder')}
+                placeholderTextColor={colors.textTertiary}
+                accessibilityLabel={t('passwordPlaceholder')}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="password"
+                returnKeyType="done"
+                onSubmitEditing={submit}
+                style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
+              />
+            </GlassSurface>
+            {passwordMissing ? (
+              <Text style={styles.fieldError}>{t('fieldRequired')}</Text>
+            ) : null}
+          </View>
+
+          {authError ? (
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+              {authError}
+            </Text>
+          ) : null}
+
+          <FocusPressable
+            tvPreferredFocus
+            accessibilityRole="button"
+            accessibilityLabel={signingIn ? t('signingIn') : t('signInButton')}
+            accessibilityState={{ disabled: !canSubmit }}
+            disabled={signingIn}
+            onPress={submit}
+            style={({ pressed }) => [
+              styles.submitButton,
+              !canSubmit && styles.submitDisabled,
+              pressed && canSubmit && styles.pressed,
+            ]}>
+            {signingIn ? (
+              <View style={styles.submitRow}>
+                <ActivityIndicator size="small" color={colors.onAccent} />
+                <Text style={styles.submitText}>{t('signingIn')}</Text>
+              </View>
+            ) : (
+              <Text style={styles.submitText}>{t('signInButton')}</Text>
+            )}
+          </FocusPressable>
+        </GlassSurface>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -131,13 +191,19 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: colors.background,
-    alignItems: 'center',
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
   card: {
     width: '100%',
     maxWidth: 420,
+    alignSelf: 'center',
     borderRadius: radii.lg,
     padding: spacing.xl,
     gap: spacing.md,
@@ -148,7 +214,6 @@ const styles = StyleSheet.create({
     letterSpacing: 4,
     color: colors.textPrimary,
     alignSelf: 'center',
-    marginBottom: spacing.xs,
   },
   bootSpinner: {
     marginTop: spacing.lg,
@@ -162,10 +227,21 @@ const styles = StyleSheet.create({
     fontSize: typography.body,
     lineHeight: 22,
     color: colors.textSecondary,
+    textAlign: 'center',
   },
   fields: {
-    gap: spacing.md,
-    marginTop: spacing.xs,
+    gap: 6,
+    marginTop: spacing.sm,
+  },
+  fieldLabelSpacing: {
+    marginTop: spacing.sm,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    color: colors.textTertiary,
   },
   inputWrap: {
     height: 52,
@@ -178,10 +254,15 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     outlineStyle: 'none',
   } as never,
+  fieldError: {
+    fontSize: 13,
+    color: colors.error,
+    marginStart: spacing.md,
+  },
   errorText: {
     fontSize: 14,
     lineHeight: 20,
-    color: colors.textSecondary,
+    color: colors.error,
     textAlign: 'center',
   },
   submitButton: {
@@ -190,10 +271,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentText,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
   },
   submitDisabled: {
     opacity: 0.45,
+  },
+  submitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
   },
   submitText: {
     fontSize: 16,

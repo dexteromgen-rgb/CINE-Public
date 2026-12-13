@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ProfileIcon } from '@/components/profile/ProfileIcons';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
-import { clearAllCaches, formatBytes, getCacheSummary, type CacheSummary } from '@/cache/manager';
+import { clearAllCaches, getCacheSummary, type CacheSummary } from '@/cache/manager';
 import { useCatalogue } from '@/data/catalogue';
 import { useLanguage, type Language } from '@/i18n/LanguageProvider';
 import { FocusPressable } from '@/components/FocusPressable';
@@ -183,9 +183,6 @@ function CacheSection() {
     }
   };
 
-  const posterValue = summary
-    ? `${t('cacheFileCount', { count: summary.imageFiles })} · ${formatBytes(summary.imageBytes)}`
-    : t('cacheWorking');
   const catalogueValue = summary?.catalogueSavedAt
     ? t('cacheUpdated', { time: formatWhen(summary.catalogueSavedAt, language) })
     : t('cacheEmpty');
@@ -195,10 +192,6 @@ function CacheSection() {
       <Text style={[styles.sectionTitle, styles.sectionSpacing]}>{t('storageCache')}</Text>
       <View style={styles.group}>
         <View style={styles.optionRow}>
-          <Text style={styles.optionLabel}>{t('cachePosters')}</Text>
-          <Text style={styles.optionNote}>{posterValue}</Text>
-        </View>
-        <View style={[styles.optionRow, styles.rowDivider]}>
           <Text style={styles.optionLabel}>{t('cacheCatalogue')}</Text>
           <Text style={styles.optionNote}>{catalogueValue}</Text>
         </View>

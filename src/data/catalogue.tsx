@@ -90,6 +90,7 @@ type CatalogueContextValue = {
   reloadCatalogue: () => Promise<void>;
 
   featured: FeaturedItem | null;
+  heroItems: FeaturedItem[];
   latestMovies: MediaItem[];
   latestTvShows: MediaItem[];
   trendingMovies: MediaItem[];
@@ -208,6 +209,7 @@ type BuiltCatalogue = {
   genres: Genre[];
   genresBySlug: Map<string, Genre>;
   featured: FeaturedItem | null;
+  heroItems: FeaturedItem[];
   latestMovies: MediaItem[];
   latestTvShows: MediaItem[];
   trendingMovies: MediaItem[];
@@ -235,6 +237,7 @@ const EMPTY_CATALOGUE: BuiltCatalogue = {
   genres: [],
   genresBySlug: new Map(),
   featured: null,
+  heroItems: [],
   latestMovies: [],
   latestTvShows: [],
   trendingMovies: [],
@@ -467,6 +470,17 @@ function buildCatalogue(
       }
     : null;
 
+  // Dynamic hero: the newest movies and TV shows merged and ordered by the
+  // real catalog addition timestamp (movies: `added`; series:
+  // `last_modified`/`added`), deduplicated, capped so the carousel never
+  // loads the whole catalogue into memory.
+  const heroItems: FeaturedItem[] = dedupeTitles(
+    [...moviesWithTs, ...seriesWithTs]
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 12)
+      .map((entry) => entry.item),
+  ).map((item) => ({ ...item, description: item.overview ?? '' }));
+
   const collections: Collection[] = [...finalGenres]
     .map((g, idx) => ({
       id: `col-${g.slug}`,
@@ -491,6 +505,7 @@ function buildCatalogue(
     genres: finalGenres,
     genresBySlug,
     featured,
+    heroItems,
     latestMovies,
     latestTvShows,
     trendingMovies,
@@ -890,6 +905,7 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
       catalogueError,
       reloadCatalogue,
       featured: catalogue.featured,
+      heroItems: catalogue.heroItems,
       latestMovies: catalogue.latestMovies,
       latestTvShows: catalogue.latestTvShows,
       trendingMovies: catalogue.trendingMovies,

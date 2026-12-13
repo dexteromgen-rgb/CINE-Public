@@ -565,7 +565,7 @@ export function PlayerScreen({ request }: Props) {
         pinching = false;
       },
     });
-  }, [applyZoomState, panXAnim, panYAnim, zoomAnim]);
+  }, [applyZoomState, panXAnim, panYAnim]);
 
   const togglePlay = useCallback(() => {
     if (ended) {

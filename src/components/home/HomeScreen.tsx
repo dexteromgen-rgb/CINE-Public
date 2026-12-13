@@ -11,7 +11,7 @@ import { useResponsive } from '@/theme/responsive';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 import { CollectionsCarousel } from './CollectionCard';
-import { FeaturedContent } from './FeaturedContent';
+import { HeroBanner } from './HeroBanner';
 import { HomeHeader } from './HomeHeader';
 import { HomeLoadingState } from './HomeStates';
 import { MediaCarousel } from './MediaCarousel';
@@ -23,7 +23,7 @@ export function HomeScreen() {
     loading,
     catalogueError,
     reloadCatalogue,
-    featured,
+    heroItems,
     latestMovies,
     latestTvShows,
     trendingMovies,
@@ -68,11 +68,7 @@ export function HomeScreen() {
           </View>
         ) : (
           <>
-            {featured ? (
-              <View style={styles.section}>
-                <FeaturedContent item={featured} />
-              </View>
-            ) : null}
+            {heroItems.length > 0 ? <HeroBanner items={heroItems} /> : null}
 
             {recentViews.length > 0 ? (
               <View style={styles.section}>
