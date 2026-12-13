@@ -1494,6 +1494,126 @@ No second image cache and no second master document were added.
   boot index.
 - Resume from history was not played here; it needs a real source and hardware.
 
+## Player redesign: double-tap seeking, feature bottom row, circular icon, splash, offline mode (2026-12-13)
+
+### Player (src/components/player/PlayerScreen.tsx)
+
+- **Double-tap seeking on the video area.** The existing gesture layer now
+  distinguishes single and double taps: a clean single tap toggles controls
+  (delayed 300 ms so a second tap can become a double tap); a double tap on
+  the left third seeks -10s, on the right third +10s; a center double tap
+  never seeks (it toggles controls). Each step starts from the player's live
+  position and is clamped to [0, duration], so repeated double taps
+  accumulate. Pinch-zoom, pan and long-press settings are untouched.
+- **Circular seek feedback.** Each double-tap shows a one-shot 144 px circle
+  with `-10s` / `+10s` at the tap position; it scales and fades over 700 ms
+  and removes itself. Reduce-motion still plays it once (a seek needs
+  visible feedback); it is never interactive.
+- **Bottom feature row.** Playback speed, Subtitles, Audio track, Settings,
+  Quality and Fullscreen icons sit right of the time readout. Subtitles and
+  Audio appear only when the current source actually exposes tracks; Quality
+  appears only for HLS (adaptive) sources, because expo-video exposes no
+  selectable quality levels. Each opens the settings panel directly on its
+  view; fullscreen rotates in place as before (never the raw Expo player).
+- **Timeline.** Tap and drag seeking with buffered progress and thumb kept;
+  controls now stay visible while a drag is in progress and the auto-hide
+  timer is suppressed during a scrub.
+- **Auto-hide** is now ~4 s while playing (6 s on TV), unchanged otherwise:
+  visible while paused, panel open, ended, error, or scrubbing.
+
+### App icon (assets/, app.json)
+
+- Regenerated from the owner's circular CINE reference logo (white open-C
+  arc, grey play triangle, black background): app-icon-1024/512/192/96/64/
+  48/36/32, favicon.png (web), splash-icon.png.
+- Android adaptive icon: transparent foreground with the logo inside the
+  safe zone, background image and backgroundColor #050505 (was a purple
+  #2A0D4F leftover, the cause of unwanted colour behind masked shapes).
+  iOS uses the 1024 black square (the OS applies its own rounding); web
+  favicon registered under `expo.web.favicon`. Launchers still apply their
+  own masks, so the exact silhouette varies per device by design.
+
+### Splash screen
+
+- Configured natively via the `expo-splash-screen` plugin in app.json: pure
+  black background, centered splash-icon.png at 180 px width, identical
+  dark variant. No extra fonts are loaded at boot and no Firebase exists,
+  so `app/_layout.tsx` calls `preventAutoHideAsync()` at module scope and
+  `hideAsync()` once the root layout mounts; both swallow errors so a
+  rejected hide can never hang the app on the splash. The in-app boot and
+  sign-in screens remain black and monochrome, so the transition from the
+  native splash is seamless.
+
+### Offline Mode (downloads only)
+
+- New `src/connectivity.ts` (expo-network, installed via `expo install`):
+  `useConnectivity()` exposes one stable boolean. `isInternetReachable === false`
+  is the offline signal; `true` is trusted; an undetermined-but-connected
+  state is validated with a real HEAD request (4 s timeout), because a
+  connected Wi-Fi does not guarantee internet. Changes apply only after two
+  agreeing probes at least 3 s apart (debounce against unstable links), and
+  an online state is re-probed every 15 s to catch silent drops.
+- Navigation: `OfflineController` in app/_layout.tsx redirects to
+  `/downloads` whenever offline and the current route is an online one
+  (tabs, details, collections, settings); `/player` and `/history` are left
+  alone so local playback is never interrupted. When connectivity returns,
+  no route manipulation happens, so no duplicate routes are created and
+  normal navigation resumes naturally. While offline the tab bar hides
+  Home, Search and Library (`href: null` in the tabs layout; Profile keeps
+  its route).
+- Auth: the sign-in gate and boot spinner are skipped while offline and not
+  signed in, because Downloads and local playback need no API.
+- Downloads screen: a small monochrome pill ("Offline · Downloads only" /
+  غير متصل · التنزيلات فقط) shows under the header, and the empty state
+  explains that no downloaded videos exist and that connection is needed to
+  download — no online content is fetched or faked. The existing cards
+  already show real local files (movies; episodes grouped by series with
+  season/episode ordering, sizes and Play) and playback goes through
+  `playDownload` → the official CINE Player with the persistent `file://`
+  URI and saved progress.
+
+### Tab bar restyle (owner order)
+
+- Bottom capsule and rail/sidebar icons are now solid filled: House and
+  UserRound rendered with a solid body, Search as a thick ring
+  (strokeWidth 3.4 — filling it would collapse into a disc), Library as a
+  custom solid stacked-books drawing (Lucide's filled library glyph is
+  unreadable at tab size). Icon size 26.
+- Inactive #A3A3A3, active #F5F5F5 with a pill highlight rgba(255,255,255,0.17)
+  behind icon and label (capsule indicator now spans the full slot height);
+  the rail and sidebar active item use the same pill. Spring indicator
+  motion, keyboard hide/show, reduce-motion and RTL order are unchanged.
+  Still exactly four tabs.
+
+### Icon audit
+
+- `app/genre/[slug].tsx` back row was the last Unicode chevron (`‹`/`›`);
+  replaced with the shared Lucide chevron icons. A repo scan finds no text
+  glyphs or emoji icons remaining; all icons go through
+  `src/components/icons` or the new solid tab glyphs.
+
+### Tests actually run
+
+- `npx tsc --noEmit`: passed, 0 errors.
+- `CI=1 npm run lint`: 13 errors, all pre-existing react-hooks
+  refs/immutability findings in the untouched PanResponder/zoom code of
+  PlayerScreen.tsx (baseline before this phase: 14 errors, 0 warnings);
+  0 warnings after this phase, no errors in new or edited files.
+- `npx expo config --type public`: passed (splash plugin + icon config
+  resolve). `npx expo export --platform web`: passed.
+- Icon assets rendered and visually verified against the owner's reference
+  logo image. Everything else below was not observable in this environment.
+
+### Not verified (no device in this environment)
+
+- Double-tap seek zones, accumulating seeks and the feedback animation on a
+  real touchscreen; auto-hide timing feel.
+- Launcher icon masks and adaptive icon rendering on actual Android
+  launchers; iOS icon; cold/warm splash timing on hardware.
+- Offline mode on hardware: aeroplane-mode start, mid-playback connectivity
+  loss and recovery, `isInternetReachable` behaviour on real radios, local
+  `file://` playback while offline.
+
 ## Player Landscape & Native Fullscreen Fix (2026-12-12)
 
 ### Root Cause
