@@ -49,8 +49,12 @@ const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const HIDE_AFTER_MS = 4000;
 /** Remote users need longer before controls vanish. */
 const HIDE_AFTER_MS_TV = 6000;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 3;
+/** Single-level pinch zoom: the only zoomed state is exactly 1.5x. */
+const ZOOM_SCALE = 1.5;
+/** Pinch-out gesture ratio that switches 1.0x → 1.5x. */
+const ZOOM_IN_RATIO = 1.25;
+/** Pinch-in gesture ratio that switches 1.5x → 1.0x. */
+const ZOOM_OUT_RATIO = 0.8;
 const LONG_PRESS_MS = 450;
 /** Two taps within this window count as a double-tap seek. */
 const DOUBLE_TAP_MS = 300;
@@ -189,12 +193,32 @@ export function PlayerScreen({ request }: Props) {
   }, [duration, timeUpdate.currentTime]);
 
   // Keep pan within screen bounds when dimensions change (e.g. rotation).
+  // Pan is always re-centered here because the only zoom states are exactly
+  // 1.0x (pan 0,0) and 1.5x, applied as whole states, never continuously.
   useEffect(() => {
     const clamped = clampPan(panRef.current.x, panRef.current.y, zoomRef.current, width, height);
     panRef.current = clamped;
     panXAnim.setValue(clamped.x);
     panYAnim.setValue(clamped.y);
   }, [height, panXAnim, panYAnim, width]);
+
+  /**
+   * Applies one of the two fixed zoom states with a smooth animation.
+   * Zooming always re-centers the video; panning is available afterwards
+   * only in the zoomed state and only within the clamped bounds.
+   */
+  const applyZoomState = useCallback(
+    (zoomed: boolean) => {
+      const target = zoomed ? ZOOM_SCALE : 1;
+      zoomRef.current = target;
+      panRef.current = { x: 0, y: 0 };
+      const native = Platform.OS !== 'web';
+      const spring = (value: Animated.Value, toValue: number) =>
+        Animated.spring(value, { toValue, useNativeDriver: native, bounciness: 0, speed: 24 });
+      Animated.parallel([spring(zoomAnim, target), spring(panXAnim, 0), spring(panYAnim, 0)]).start();
+    },
+    [panXAnim, panYAnim, zoomAnim],
+  );
 
   // Automatically try the next stream candidate (e.g. aac=1 or direct proxy) before surfacing a fatal error.
   useEventListener(player, 'statusChange', ({ status: nextStatus }) => {
@@ -351,7 +375,8 @@ export function PlayerScreen({ request }: Props) {
 
   // Video surface gestures: single tap toggles controls, double-tap on the
   // left/right seeks -/+10s (center never seeks), long press opens Settings,
-  // two-finger pinch zooms in/out (1x–3x), and single-finger drag pans when zoomed.
+  // two-finger pinch toggles the single 1.5x zoom state, and single-finger
+  // drag pans only while zoomed at exactly 1.5x.
   const gestureContextRef = useRef({
     width,
     height,
@@ -373,10 +398,8 @@ export function PlayerScreen({ request }: Props) {
     let pinching = false;
     let pinchStartDist = 0;
     let pinchBaseScale = 1;
-    let pinchStartMidX = 0;
-    let pinchStartMidY = 0;
-    let pinchBasePanX = 0;
-    let pinchBasePanY = 0;
+    /** Null until this gesture has crossed a threshold and switched states. */
+    let pinchStateApplied: boolean | null = null;
 
     let panStartX = 0;
     let panStartY = 0;
@@ -432,20 +455,8 @@ export function PlayerScreen({ request }: Props) {
       clearLongPress();
       pinchStartDist = Math.max(1, Math.hypot(t1.pageX - t0.pageX, t1.pageY - t0.pageY));
       pinchBaseScale = zoomRef.current;
-      pinchStartMidX = (t0.pageX + t1.pageX) / 2;
-      pinchStartMidY = (t0.pageY + t1.pageY) / 2;
-      pinchBasePanX = panRef.current.x;
-      pinchBasePanY = panRef.current.y;
-    };
-
-    const resetIfNearOne = () => {
-      if (zoomRef.current < 1.05) {
-        zoomRef.current = 1;
-        panRef.current = { x: 0, y: 0 };
-        zoomAnim.setValue(1);
-        panXAnim.setValue(0);
-        panYAnim.setValue(0);
-      }
+      // Fresh gesture: no zoom state has been applied yet.
+      pinchStateApplied = null;
     };
 
     return PanResponder.create({
@@ -491,22 +502,20 @@ export function PlayerScreen({ request }: Props) {
             startPinch(t0, t1);
             return;
           }
+          // Single fixed zoom level: the gesture only decides between the
+          // two states, 1.0x and 1.5x. There is no continuous scaling and
+          // the state can change at most once per pinch gesture.
           const dist = Math.max(1, Math.hypot(t1.pageX - t0.pageX, t1.pageY - t0.pageY));
-          const nextScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchBaseScale * (dist / pinchStartDist)));
-          const midX = (t0.pageX + t1.pageX) / 2;
-          const midY = (t0.pageY + t1.pageY) / 2;
-          const nextPan = clampPan(
-            pinchBasePanX + (midX - pinchStartMidX),
-            pinchBasePanY + (midY - pinchStartMidY),
-            nextScale,
-            vw,
-            vh,
-          );
-          zoomRef.current = nextScale;
-          panRef.current = nextPan;
-          zoomAnim.setValue(nextScale);
-          panXAnim.setValue(nextPan.x);
-          panYAnim.setValue(nextPan.y);
+          const ratio = dist / pinchStartDist;
+          if (pinchStateApplied === null) {
+            if (pinchBaseScale < 1.05 && ratio >= ZOOM_IN_RATIO) {
+              pinchStateApplied = true;
+              applyZoomState(true);
+            } else if (pinchBaseScale > 1.05 && ratio <= ZOOM_OUT_RATIO) {
+              pinchStateApplied = false;
+              applyZoomState(false);
+            }
+          }
           return;
         }
 
@@ -543,7 +552,6 @@ export function PlayerScreen({ request }: Props) {
       },
       onPanResponderRelease: (event) => {
         clearLongPress();
-        resetIfNearOne();
         if (!pinching && !moved && !longPressed) {
           handleTap(event.nativeEvent.pageX ?? 0);
         }
@@ -552,12 +560,12 @@ export function PlayerScreen({ request }: Props) {
       onPanResponderTerminate: () => {
         clearLongPress();
         clearTapTimer();
-        resetIfNearOne();
+        // Keep the current zoom state; it is always a valid whole state.
         // eslint-disable-next-line react-hooks/immutability -- PanResponder closure state
         pinching = false;
       },
     });
-  }, [panXAnim, panYAnim, zoomAnim]);
+  }, [applyZoomState, panXAnim, panYAnim, zoomAnim]);
 
   const togglePlay = useCallback(() => {
     if (ended) {
