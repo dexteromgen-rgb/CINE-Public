@@ -49,7 +49,7 @@
     "scheme": "cine",
     "slug": "cine",
     "userInterfaceStyle": "dark",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "web": {
       "bundler": "metro",
       "output": "single",
