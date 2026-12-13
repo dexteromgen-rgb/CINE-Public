@@ -1,8 +1,11 @@
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { EyeIcon, EyeOffIcon } from '@/components/icons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { GlassSurface } from '@/components/navigation/GlassSurface';
 import { useCatalogue } from '@/data/catalogue';
@@ -20,20 +24,28 @@ import { colors, glass, radii, spacing, typography } from '@/theme/tokens';
 /**
  * CINE sign-in gate: Dark Black Monochrome, Liquid Glass, keyboard-safe.
  *
- * Keyboard handling (the fix): the whole form lives in a ScrollView with
+ * Keyboard handling: the whole form lives in a ScrollView with
  * `keyboardShouldPersistTaps="handled"` and a centered `flexGrow` content
- * container, so every platform can scroll the focused field above the
- * keyboard instead of leaving it underneath. iOS adds a padding
- * KeyboardAvoidingView (offset 0 — the safe area already accounts for the
- * notch); Android and desktop web rely on `softwareKeyboardLayoutMode:
- * resize` (set explicitly in app.json) plus the scroll, which keeps the
- * desktop web layout stable with no mobile-only keyboard behavior. Taps
- * inside inputs never dismiss the keyboard.
+ * container, wrapped in a platform-correct KeyboardAvoidingView (padding
+ * on iOS, height on Android — combined with `softwareKeyboardLayoutMode:
+ * resize` in app.json) so the focused field, the eye toggle and the Sign
+ * in button stay above the keyboard on every platform. Tapping the area
+ * around the card dismisses the keyboard; on Android the hardware back
+ * key dismisses it first (and the handler is removed on unmount so
+ * leaving the screen is never blocked). Username submits to the password
+ * field ("next") and password submits the form ("done").
  *
- * Validation is local and honest: each empty field reports under itself
- * while the keyboard is open, the provider (StarNet credentials) and its
- * error surface are unchanged.
+ * Password visibility: the eye button sits INSIDE the password field at
+ * the trailing end (reading-end: right in LTR, left in RTL — Flexbox
+ * row mirrors automatically with the layout direction), vertically
+ * centered, with a 44×44 touch target. The input reserves paddingEnd 48
+ * so dots and text never run under the icon. Toggling only flips local
+ * state — focus, cursor and typed text are untouched (the TextInput is
+ * not re-created; `secureTextEntry` alone changes, which RN preserves
+ * cursor position for).
  */
+const EYE_HIDDEN_COLOR = '#A3A3A3';
+
 export function SignInScreen() {
   const { t, isRTL } = useLanguage();
   const { signIn, signingIn, authError } = useCatalogue();
@@ -41,8 +53,22 @@ export function SignInScreen() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showErrors, setShowErrors] = useState(false);
+  // Hidden by default every time the screen mounts (also after sign-out).
   const [showPassword, setShowPassword] = useState(false);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Android back dismisses the keyboard first; when no keyboard is open
+  // the default back behavior (leave the screen) proceeds untouched.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (Keyboard.isVisible()) {
+        Keyboard.dismiss();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, []);
 
   const usernameMissing = showErrors && username.trim().length === 0;
   const passwordMissing = showErrors && password.length === 0;
@@ -62,7 +88,7 @@ export function SignInScreen() {
 
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
       keyboardVerticalOffset={0}
       style={styles.screen}>
       <ScrollView
@@ -77,7 +103,11 @@ export function SignInScreen() {
         keyboardShouldPersistTaps="handled"
         bounces={false}
         showsVerticalScrollIndicator={false}>
-        <GlassSurface variant="premium" style={styles.card}>
+        <Pressable
+          onPress={Keyboard.dismiss}
+          accessible={false}
+          style={styles.backdrop}>
+          <GlassSurface variant="premium" style={styles.card}>
           <Text style={styles.brand}>CINE</Text>
           <Text style={[styles.title, { textAlign: 'center' }]}>
             {t('signInTitle')}
@@ -138,18 +168,24 @@ export function SignInScreen() {
                 textContentType="password"
                 returnKeyType="done"
                 onSubmitEditing={submit}
-                style={[styles.input, styles.inputFlexible, { textAlign: isRTL ? 'right' : 'left' }]}
+                style={[
+                  styles.input,
+                  styles.inputFlexible,
+                  styles.inputWithToggle,
+                  { textAlign: isRTL ? 'right' : 'left' },
+                ]}
               />
               <FocusPressable
                 accessibilityRole="button"
                 accessibilityLabel={showPassword ? t('hidePassword') : t('showPassword')}
                 accessibilityState={{ selected: showPassword }}
                 onPress={() => setShowPassword((value) => !value)}
-                hitSlop={8}
                 style={({ pressed }) => [styles.visibilityToggle, pressed && styles.pressed]}>
-                <Text style={styles.visibilityText}>
-                  {showPassword ? t('hidePassword') : t('showPassword')}
-                </Text>
+                {showPassword ? (
+                  <EyeIcon color={colors.textPrimary} size={22} />
+                ) : (
+                  <EyeOffIcon color={EYE_HIDDEN_COLOR} size={22} />
+                )}
               </FocusPressable>
             </GlassSurface>
             {passwordMissing ? (
@@ -185,6 +221,7 @@ export function SignInScreen() {
             )}
           </FocusPressable>
         </GlassSurface>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -211,6 +248,11 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
+  },
+  backdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    width: '100%',
   },
   card: {
     width: '100%',
@@ -270,16 +312,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
+  inputWithToggle: {
+    paddingEnd: 48,
+  },
   visibilityToggle: {
-    minHeight: 44,
-    paddingHorizontal: spacing.sm,
+    width: 44,
+    height: 44,
+    marginHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  visibilityText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
   },
   fieldError: {
     fontSize: 13,
