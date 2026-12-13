@@ -12,6 +12,8 @@ import {
 import {
   buildPosterUrls,
   fetchLibrary,
+  loadServerOrigin,
+  saveServerOrigin,
   StarNetApiError,
   starnetLogin,
   starnetLogout,
@@ -82,7 +84,7 @@ type CatalogueContextValue = {
   account: StarNetAccount | null;
   authError: string | null;
   signingIn: boolean;
-  signIn: (username: string, password: string) => Promise<boolean>;
+  signIn: (username: string, password: string, serverUrl?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
 
   loading: boolean;
@@ -688,7 +690,10 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    starnetRestoreSession()
+    // Public build: the server URL is user-provided and must be loaded
+    // before any restore/login request can target it.
+    void loadServerOrigin()
+      .then(() => starnetRestoreSession())
       .then((restored) => {
         if (!alive) return;
         if (restored.loggedIn) {
@@ -709,10 +714,13 @@ export function CatalogueProvider({ children }: { children: ReactNode }) {
   }, [startContent]);
 
   const signIn = useCallback(
-    async (username: string, password: string): Promise<boolean> => {
+    async (username: string, password: string, serverUrl?: string): Promise<boolean> => {
       setSigningIn(true);
       setAuthError(null);
       try {
+        if (serverUrl) {
+          await saveServerOrigin(serverUrl);
+        }
         const loggedAccount = await starnetLogin(username, password);
         setAccount(loggedAccount);
         setAuthStatus('signed_in');

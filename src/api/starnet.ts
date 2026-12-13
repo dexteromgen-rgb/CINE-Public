@@ -3,12 +3,54 @@ import { Platform } from 'react-native';
 
 import type { PlayerContentType, PlayerSource } from '@/player/types';
 
-export const STARNET_ORIGIN = 'https://iraq.starnetcloud.online';
+export const STARNET_ORIGIN = ''; // No bundled server: the user provides their own URL.
 const LOCAL_WEB_PROXY = 'http://localhost:8787';
 
 const STORAGE_DEVICE_ID = 'cine.starnet.deviceId';
 const STORAGE_COOKIE = 'cine.starnet.cookie';
 const STORAGE_CREDENTIALS = 'cine.starnet.credentials';
+const STORAGE_SERVER_URL = 'cine.server.url';
+
+/**
+ * Public build: the catalogue server is not bundled. The user enters their
+ * own server URL on the sign-in screen; it is persisted and loaded at boot
+ * before any request is made.
+ */
+let serverOrigin = '';
+
+export async function loadServerOrigin(): Promise<string> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_SERVER_URL);
+    if (raw) serverOrigin = normalizeOrigin(raw);
+  } catch {
+    // Fall through: no stored server yet.
+  }
+  return serverOrigin;
+}
+
+function normalizeOrigin(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+export async function saveServerOrigin(raw: string): Promise<string> {
+  const origin = normalizeOrigin(raw);
+  if (!/^https?:\/\/.+/i.test(origin)) {
+    throw new Error('invalid_server_url');
+  }
+  serverOrigin = origin;
+  try {
+    await AsyncStorage.setItem(STORAGE_SERVER_URL, origin);
+  } catch {
+    // Best effort persistence.
+  }
+  return origin;
+}
+
+export function hasServerOrigin(): boolean {
+  return serverOrigin.length > 0;
+}
 
 export type StarNetAccount = {
   username: string;
@@ -132,15 +174,10 @@ let memoryCookie = '';
 let cookieLoaded = false;
 
 export function getApiBase(): string {
-  const configured = process.env.EXPO_PUBLIC_API_BASE?.trim();
-  if (configured) {
-    return configured.replace(/\/+$/, '');
+  if (serverOrigin) {
+    return serverOrigin;
   }
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host === 'iraq.starnetcloud.online' || host.endsWith('.starnetcloud.online')) {
-      return window.location.origin;
-    }
     return LOCAL_WEB_PROXY;
   }
   return STARNET_ORIGIN;

@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { loadServerOrigin } from '@/api/starnet';
 import { EyeIcon, EyeOffIcon } from '@/components/icons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { GlassSurface } from '@/components/navigation/GlassSurface';
@@ -50,12 +51,25 @@ export function SignInScreen() {
   const { t, isRTL } = useLanguage();
   const { signIn, signingIn, authError } = useCatalogue();
   const insets = useSafeAreaInsets();
+  const [serverUrl, setServerUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showErrors, setShowErrors] = useState(false);
   // Hidden by default every time the screen mounts (also after sign-out).
   const [showPassword, setShowPassword] = useState(false);
+  const usernameRef = useRef<ComponentRef<typeof TextInput>>(null);
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  // Public build: prefill the previously used server URL, if any.
+  useEffect(() => {
+    let alive = true;
+    void loadServerOrigin().then((value) => {
+      if (alive && value) setServerUrl(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Android back dismisses the keyboard first; when no keyboard is open
   // the default back behavior (leave the screen) proceeds untouched.
@@ -70,6 +84,7 @@ export function SignInScreen() {
     return () => sub.remove();
   }, []);
 
+  const serverMissing = showErrors && serverUrl.trim().length === 0;
   const usernameMissing = showErrors && username.trim().length === 0;
   const passwordMissing = showErrors && password.length === 0;
   const canSubmit =
@@ -77,11 +92,15 @@ export function SignInScreen() {
 
   const submit = () => {
     if (signingIn) return;
-    if (username.trim().length === 0 || password.length === 0) {
+    if (
+      serverUrl.trim().length === 0 ||
+      username.trim().length === 0 ||
+      password.length === 0
+    ) {
       setShowErrors(true);
       return;
     }
-    void signIn(username, password);
+    void signIn(username, password, serverUrl);
   };
 
   const align = isRTL ? 'right' : 'left';
@@ -118,10 +137,43 @@ export function SignInScreen() {
 
           <View style={styles.fields}>
             <Text style={[styles.fieldLabel, { textAlign: align }]}>
+              {t('serverUrlLabel')}
+            </Text>
+            <GlassSurface variant="control" style={styles.inputWrap}>
+              <TextInput
+                value={serverUrl}
+                onChangeText={(value) => {
+                  setServerUrl(value);
+                  if (value.trim().length > 0) setShowErrors(false);
+                }}
+                placeholder={t('serverUrlPlaceholder')}
+                placeholderTextColor={colors.textTertiary}
+                accessibilityLabel={t('serverUrlLabel')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                textContentType="URL"
+                returnKeyType="next"
+                onSubmitEditing={() => usernameRef.current?.focus()}
+                blurOnSubmit={false}
+                style={[styles.input, { textAlign: isRTL ? 'right' : 'left' }]}
+              />
+            </GlassSurface>
+            {serverMissing ? (
+              <Text style={styles.fieldError}>{t('serverUrlRequired')}</Text>
+            ) : null}
+
+            <Text
+              style={[
+                styles.fieldLabel,
+                { textAlign: align },
+                styles.fieldLabelSpacing,
+              ]}>
               {t('usernamePlaceholder')}
             </Text>
             <GlassSurface variant="control" style={styles.inputWrap}>
               <TextInput
+                ref={usernameRef}
                 value={username}
                 onChangeText={(value) => {
                   setUsername(value);

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 Local development CORS & cookie proxy for testing CINE Web (localhost) against
-https://iraq.starnetcloud.online.
+$STARNET_UPSTREAM.
 
 NOTE: Android APK, Android TV APK, and iOS connect DIRECTLY to
-https://iraq.starnetcloud.online and do NOT need this proxy or any hosted server.
+$STARNET_UPSTREAM and do NOT need this proxy or any hosted server.
 Run this locally ONLY when testing in a desktop browser (`npm run web`):
     python scripts/dev_proxy.py
 """
@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-UPSTREAM = os.environ.get("STARNET_UPSTREAM", "https://iraq.starnetcloud.online").rstrip("/")
+UPSTREAM = os.environ.get("STARNET_UPSTREAM", "$STARNET_UPSTREAM").rstrip("/")
 PORT = int(os.environ.get("CINE_PROXY_PORT", "8787"))
 
 HOP_BY_HOP = {
