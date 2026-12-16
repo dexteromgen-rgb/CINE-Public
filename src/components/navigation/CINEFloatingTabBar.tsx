@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Text,
   View,
-  type LayoutChangeEvent,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -155,8 +154,7 @@ function CINENavigationRail(props: BottomTabBarProps) {
 }
 
 function CINEFloatingCapsule({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
-  const { t, isRTL } = useLanguage();
-  const [barWidth, setBarWidth] = useState(0);
+  const { t } = useLanguage();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
 
@@ -166,21 +164,7 @@ function CINEFloatingCapsule({ state, descriptors, emitter, navigateToTab, inset
     return () => subscription.remove();
   }, []);
 
-  const tabCount = state.routes.length;
-  const innerWidth = Math.max(barWidth - navigation.barInnerPadding * 2, 0);
-  const tabWidth = tabCount > 0 ? innerWidth / tabCount : 0;
-
-  const indicatorX = useSharedValue(0);
   const hideProgress = useSharedValue(0);
-
-  useEffect(() => {
-    // In RTL the row flips, so the first tab sits at the right edge and
-    // the indicator offset mirrors with it.
-    const slot = isRTL ? tabCount - 1 - state.index : state.index;
-    indicatorX.value = reduceMotion
-      ? slot * tabWidth
-      : withSpring(slot * tabWidth, motion.indicatorSpring);
-  }, [indicatorX, state.index, tabWidth, tabCount, isRTL, reduceMotion]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -201,18 +185,10 @@ function CINEFloatingCapsule({ state, descriptors, emitter, navigateToTab, inset
       : withTiming(keyboardVisible ? 1 : 0, { duration: motion.keyboardDuration });
   }, [hideProgress, keyboardVisible, reduceMotion]);
 
-  const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: indicatorX.value }],
-  }));
-
   const containerStyle = useAnimatedStyle(() => ({
     opacity: 1 - hideProgress.value,
     transform: [{ translateY: hideProgress.value * (navigation.barHeight + 32) }],
   }));
-
-  const onBarLayout = (event: LayoutChangeEvent) => {
-    setBarWidth(event.nativeEvent.layout.width);
-  };
 
   return (
     <Animated.View
@@ -223,13 +199,7 @@ function CINEFloatingCapsule({ state, descriptors, emitter, navigateToTab, inset
         containerStyle,
       ]}>
       <GlassSurface style={styles.capsule}>
-        <View style={styles.inner} onLayout={onBarLayout}>
-          {tabWidth > 0 && (
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.indicator, { width: tabWidth }, indicatorStyle]}
-            />
-          )}
+        <View style={styles.inner}>
           {state.routes.map((route, index) => {
             const focused = state.index === index;
             const { options } = descriptors[route.key];
@@ -282,6 +252,21 @@ type TabButtonProps = {
 
 function TabButton({ routeName, label, focused, onPress, onLongPress, reduceMotion }: TabButtonProps) {
   const scale = useSharedValue(1);
+  // Per-tab highlight: opacity/scale on a pill that fills the tab's own
+  // bounds. No shared element, no translation, no RTL math — the pill can
+  // only ever be on the tab it belongs to.
+  const pill = useSharedValue(focused ? 1 : 0);
+  useEffect(() => {
+    pill.value = reduceMotion
+      ? focused
+        ? 1
+        : 0
+      : withTiming(focused ? 1 : 0, { duration: 180 });
+  }, [focused, pill, reduceMotion]);
+  const pillStyle = useAnimatedStyle(() => ({
+    opacity: pill.value,
+    transform: [{ scale: 0.85 + 0.15 * pill.value }],
+  }));
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
@@ -301,6 +286,9 @@ function TabButton({ routeName, label, focused, onPress, onLongPress, reduceMoti
         if (!reduceMotion) scale.set(withSpring(1, motion.pressSpring));
       }}
       style={styles.tab}>
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.tabPill, pillStyle]} />
+      </View>
       <Animated.View style={[styles.tabContent, animatedStyle]}>
         {isTabRoute(routeName) && <TabIcon route={routeName} color={color} focused={focused} />}
         <Text
@@ -412,18 +400,17 @@ const styles = StyleSheet.create({
     padding: navigation.barInnerPadding,
   },
   indicator: {
-    position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: navigation.barInnerPadding,
     borderRadius: radii.capsule,
-    // Solid filled tab restyle: one lighter pill highlight sits behind the
-    // icon and label of the active tab.
+    backgroundColor: 'rgba(255, 255, 255, 0.17)',
+  },
+  tabPill: {
+    borderRadius: radii.capsule,
     backgroundColor: 'rgba(255, 255, 255, 0.17)',
   },
   tab: {
     flex: 1,
     minHeight: 48,
+    overflow: 'hidden',
   },
   tabContent: {
     flex: 1,

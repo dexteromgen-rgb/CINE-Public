@@ -84,7 +84,6 @@ export default function RootLayout() {
         <Stack.Screen name="collection/[key]" />
         <Stack.Screen name="history" />
         <Stack.Screen name="downloads" />
-        <Stack.Screen name="settings" />
         <Stack.Screen name="movie/[id]" />
         <Stack.Screen name="tv/[id]" />
         <Stack.Screen name="player" options={{ animation: 'fade' }} />
