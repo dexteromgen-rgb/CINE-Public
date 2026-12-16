@@ -116,6 +116,7 @@ type NativeTask = {
   pauseAsync: () => Promise<{ resumeData?: string }>;
   resumeAsync: () => Promise<{ uri: string; status: number; mimeType?: string } | undefined>;
   cancelAsync: () => Promise<void>;
+  savable?: () => { resumeData?: string };
 };
 const nativeTasks = new Map<string, NativeTask>();
 const webAborts = new Map<string, AbortController>();
@@ -371,6 +372,8 @@ async function runNativeDownload(
   request: DownloadRequest,
   resumeData: string | undefined,
   previousUri: string | undefined,
+  /** True when this call is already the fresh restart after a bad resume. */
+  restartedAfterBadResume = false,
 ): Promise<void> {
   let FileSystem: typeof import('expo-file-system/legacy');
   try {
@@ -423,8 +426,20 @@ async function runNativeDownload(
 
   nativeTasks.set(request.id, task);
   try {
+    const wasResuming = Boolean(resumeData);
     const result = resumeData ? await task.resumeAsync() : await task.downloadAsync();
     if (!result) return; // Paused or cancelled; the status is already set.
+    if (!restartedAfterBadResume && wasResuming && result.status === 200) {
+      // The server ignored the Range header and answered with the full body
+      // under 200 OK. Appending it to the partial file would corrupt it, so
+      // the partial file is discarded and the download restarts cleanly.
+      await discardFile(FileSystem, targetUri);
+      update(request.id, { receivedBytes: 0, totalBytes: undefined, resumeData: undefined });
+      nativeTasks.delete(request.id);
+      speedSamples.delete(request.id);
+      await runNativeDownload(request, undefined, undefined, true);
+      return;
+    }
     if (result.status < 200 || result.status >= 300) {
       await discardFile(FileSystem, result.uri || targetUri);
       fail(request.id, 'http');
@@ -434,7 +449,16 @@ async function runNativeDownload(
   } catch {
     const current = records.find((record) => record.id === request.id);
     if (current && current.status !== 'paused') {
-      fail(request.id, 'network');
+      // Network drop or process interruption: keep the partial file and the
+      // resumable state so a later retry or app restart continues from the
+      // downloaded bytes instead of starting over.
+      let savedResume: string | undefined;
+      try {
+        savedResume = task.savable?.().resumeData;
+      } catch {
+        savedResume = undefined;
+      }
+      update(request.id, { status: 'failed', error: 'network', resumeData: savedResume });
     }
   } finally {
     nativeTasks.delete(request.id);
@@ -612,10 +636,25 @@ export async function resumeDownload(id: string): Promise<void> {
   });
 }
 
-/** Retry after a failed or missing file: forget the old state and download again. */
+/**
+ * Retry after a failure. If the failure kept a resumable state (network drop
+ * with a valid partial file), the download continues from the downloaded
+ * bytes; only sources that cannot resume (or a user-visible HTTP failure)
+ * start from zero, after the partial file is removed.
+ */
 export async function retryDownload(id: string): Promise<void> {
   const record = records.find((entry) => entry.id === id);
   if (!record) return;
+  const canResume =
+    record.status === 'failed' &&
+    record.error === 'network' &&
+    Boolean(record.resumeData) &&
+    (await partialFileExists(record));
+  if (canResume) {
+    update(id, { status: 'queued', error: undefined });
+    await resumeDownload(id);
+    return;
+  }
   await removeManagedFile(record);
   update(id, {
     status: 'queued',
@@ -628,6 +667,35 @@ export async function retryDownload(id: string): Promise<void> {
     error: undefined,
   });
   await resumeDownload(id);
+}
+
+async function partialFileExists(record: DownloadRecord): Promise<boolean> {
+  if (!isNativeFileSystem || !record.localUri) return false;
+  try {
+    const FileSystem = await import('expo-file-system/legacy');
+    const info = await FileSystem.getInfoAsync(record.localUri);
+    return Boolean(info.exists && (info.size ?? 0) > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Boot restore: downloads that were paused (or interrupted) with a valid
+ * resumable state continue from their saved bytes when the app opens again.
+ * Failures here end as `failed` with the resumable state kept, so Retry
+ * still continues rather than restarting.
+ */
+export async function resumeInterruptedDownloads(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  await load();
+  const interrupted = records.filter(
+    (record) => record.status === 'paused' && Boolean(record.resumeData),
+  );
+  for (const record of interrupted) {
+    if (nativeTasks.has(record.id)) continue; // No duplicate jobs.
+    await resumeDownload(record.id);
+  }
 }
 
 export async function cancelDownload(id: string): Promise<void> {

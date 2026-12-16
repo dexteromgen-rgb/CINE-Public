@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/downloads/DownloadCard';
 import { DownloadIcon } from '@/components/downloads/DownloadIcons';
-import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { ContentTypeSelector, type ContentTypeFilter } from '@/components/library/ContentTypeSelector';
 import { PosterArt } from '@/components/home/PosterArt';
@@ -73,7 +72,7 @@ function groupEpisodes(records: DownloadRecord[]): SeriesGroup[] {
  * under their series and each group expands and collapses.
  */
 export function DownloadsScreen() {
-  const { t, isRTL } = useLanguage();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const downloads = useDownloads();
   const { focus } = useLocalSearchParams<{ focus?: string }>();
@@ -121,21 +120,7 @@ export function DownloadsScreen() {
       ]}
       showsVerticalScrollIndicator={false}>
       <View style={[styles.column, { maxWidth: width }]}>
-        <FocusPressable
-          accessibilityRole="button"
-          accessibilityLabel={t('backToProfile')}
-          onPress={() => router.back()}
-          hitSlop={8}
-          style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
-          <View style={styles.backRow}>
-            {isRTL ? (
-              <ChevronRightIcon color={colors.accentText} size={18} />
-            ) : (
-              <ChevronLeftIcon color={colors.accentText} size={18} />
-            )}
-            <Text style={styles.backText}>{t('back')}</Text>
-          </View>
-        </FocusPressable>
+        
 
         <View style={styles.headerBlock}>
           <Text style={styles.title}>{t('downloads')}</Text>

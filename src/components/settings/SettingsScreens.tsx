@@ -148,10 +148,6 @@ export function SettingsHubScreen() {
       label: t('storageCache'),
       onPress: () => router.push('/settings/storage'),
     },
-    {
-      label: t('watchHistory'),
-      onPress: () => router.push('/history'),
-    },
     ...(account?.username
       ? [
           {

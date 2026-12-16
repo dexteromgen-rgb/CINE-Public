@@ -37,6 +37,7 @@ export default function TabsLayout() {
         name="library"
         options={{ title: t('tabLibrary'), href: online ? undefined : null }}
       />
+      <Tabs.Screen name="downloads" options={{ title: t('tabDownloads') }} />
       <Tabs.Screen name="profile" options={{ title: t('tabProfile') }} />
     </Tabs>
   );

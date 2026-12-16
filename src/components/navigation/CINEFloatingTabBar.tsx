@@ -30,6 +30,7 @@ const LABEL_KEYS: Record<TabRouteName, TranslationKey> = {
   index: 'tabHome',
   search: 'tabSearch',
   library: 'tabLibrary',
+  downloads: 'tabDownloads',
   profile: 'tabProfile',
 };
 

@@ -7,7 +7,11 @@ import {
   configureDownloadNotifications,
   restoreDownloadNotifications,
 } from './notifications';
-import { ensureDownloadsLoaded, getDownloadRecords } from './manager';
+import {
+  ensureDownloadsLoaded,
+  getDownloadRecords,
+  resumeInterruptedDownloads,
+} from './manager';
 import { playDownload } from './playback';
 
 /**
@@ -79,6 +83,8 @@ export function DownloadNotificationBridge() {
       const ok = await configureDownloadNotifications();
       await ensureDownloadsLoaded();
       if (removed) return;
+      // Interrupted downloads continue from their saved bytes at startup.
+      void resumeInterruptedDownloads().catch(() => {});
       if (ok) await restoreDownloadNotifications(getDownloadRecords());
     })();
 

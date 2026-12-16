@@ -1,8 +1,9 @@
 import House from 'lucide-react-native/icons/house';
+import Download from 'lucide-react-native/icons/download';
 import UserRound from 'lucide-react-native/icons/user-round';
 import Svg, { Path, Rect } from 'react-native-svg';
 
-export type TabRouteName = 'index' | 'search' | 'library' | 'profile';
+export type TabRouteName = 'index' | 'search' | 'library' | 'downloads' | 'profile';
 
 type Props = {
   route: TabRouteName;
@@ -27,6 +28,9 @@ export function TabIcon({ route, color }: Props) {
   if (route === 'profile') {
     return <UserRound color={color} size={TAB_ICON_SIZE} fill={color} strokeWidth={0} />;
   }
+  if (route === 'downloads') {
+    return <DownloadGlyph color={color} size={TAB_ICON_SIZE} />;
+  }
   if (route === 'search') {
     return (
       <SearchRing color={color} size={TAB_ICON_SIZE} strokeWidth={SEARCH_RING_STROKE} />
@@ -36,6 +40,11 @@ export function TabIcon({ route, color }: Props) {
 }
 
 /** Search as a thick ring: a filled search icon is just a disc. */
+function DownloadGlyph({ color, size }: { color: string; size: number }) {
+  // A filled download glyph collapses the arrow into the tray, so it stays
+  // a thick stroke like the search ring.
+  return <Download color={color} size={size} strokeWidth={2.6} />;
+}
 function SearchRing({
   color,
   size,
