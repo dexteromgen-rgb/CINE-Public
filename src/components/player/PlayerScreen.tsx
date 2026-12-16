@@ -2,6 +2,7 @@ import { useEvent, useEventListener } from 'expo';
 import { router } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
+import * as NavigationBar from 'expo-navigation-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -195,6 +196,34 @@ export function PlayerScreen({ request }: Props) {
   // Keep pan within screen bounds when dimensions change (e.g. rotation).
   // Pan is always re-centered here because the only zoom states are exactly
   // 1.0x (pan 0,0) and 1.5x, applied as whole states, never continuously.
+  // Android immersive mode: hide the status bar and the navigation bar for
+  // the whole player session, and restore them on unmount so the rest of the
+  // app never stays immersive. Edge swipes still reveal the bars
+  // transiently; Android's `sticky immersive` behavior re-hides them.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let restored = false;
+    const restore = async () => {
+      if (restored) return;
+      restored = true;
+      try {
+        await NavigationBar.setVisibilityAsync('visible');
+      } catch {
+        // Older devices without a software nav bar: nothing to restore.
+      }
+    };
+    (async () => {
+      try {
+        await NavigationBar.setVisibilityAsync('hidden');
+      } catch {
+        // Same devices: hiding is also a no-op there.
+      }
+    })();
+    return () => {
+      void restore();
+    };
+  }, []);
+
   useEffect(() => {
     const clamped = clampPan(panRef.current.x, panRef.current.y, zoomRef.current, width, height);
     panRef.current = clamped;
@@ -696,7 +725,7 @@ export function PlayerScreen({ request }: Props) {
   if (!request) {
     return (
       <View style={styles.screen}>
-        <StatusBar style="light" hidden={isLandscape} hideTransitionAnimation="fade" />
+        <StatusBar style="light" hidden={isLandscape || Platform.OS === 'android'} hideTransitionAnimation="fade" />
         <View style={styles.centerState}>
           <Text style={styles.stateText}>{t('playerNoSource')}</Text>
           <FocusPressable
@@ -719,7 +748,7 @@ export function PlayerScreen({ request }: Props) {
 
   return (
     <View ref={screenRef} style={styles.screen}>
-      <StatusBar style="light" hidden={isLandscape} hideTransitionAnimation="fade" />
+      <StatusBar style="light" hidden={isLandscape || Platform.OS === 'android'} hideTransitionAnimation="fade" />
       <Animated.View
         pointerEvents="none"
         style={[

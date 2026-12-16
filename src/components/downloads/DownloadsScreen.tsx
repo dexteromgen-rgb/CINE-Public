@@ -83,7 +83,6 @@ export function DownloadsScreen() {
   // download request, and a re-render picks up the result.
   const notificationsOn = Platform.OS === 'web' || downloadNotificationsAllowed();
   const [free, setFree] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let alive = true;
@@ -215,55 +214,45 @@ export function DownloadsScreen() {
             ))}
 
             {groups.map((group) => {
-              const isCollapsed = collapsed[group.key] ?? false;
               return (
-                <View key={group.key} style={styles.group}>
-                  <FocusPressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('downloadSeriesToggle', { title: group.title })}
-                    accessibilityState={{ expanded: !isCollapsed }}
-                    onPress={() =>
-                      setCollapsed((prev) => ({ ...prev, [group.key]: !isCollapsed }))
-                    }
-                    style={({ pressed }) => [styles.groupHeader, pressed && styles.pressed]}>
-                    <View style={styles.groupArt}>
-                      <PosterArt
-                        id={`${group.key}-group`}
-                        title={group.title}
-                        palette={group.palette}
-                        motif={group.motif}
-                        imageUrl={group.posterUrl}
-                        fallbackImageUrl={group.rawPosterUrl}
-                      />
-                    </View>
-                    <View style={styles.groupBody}>
-                      <Text numberOfLines={1} style={styles.groupTitle}>
-                        {group.title}
+                <FocusPressable
+                  key={group.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('downloadSeriesOpen', { title: group.title })}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/downloads/series/[seriesId]',
+                      params: { seriesId: group.key },
+                    })
+                  }
+                  style={({ pressed }) => [styles.group, styles.groupHeader, pressed && styles.pressed]}>
+                  <View style={styles.groupArt}>
+                    <PosterArt
+                      id={`${group.key}-group`}
+                      title={group.title}
+                      palette={group.palette}
+                      motif={group.motif}
+                      imageUrl={group.posterUrl}
+                      fallbackImageUrl={group.rawPosterUrl}
+                    />
+                  </View>
+                  <View style={styles.groupBody}>
+                    <Text numberOfLines={1} style={styles.groupTitle}>
+                      {group.title}
+                    </Text>
+                    <View style={styles.groupMetaRow}>
+                      <Text style={styles.groupMeta}>
+                        {t('episodesCount', { count: group.records.length })}
                       </Text>
-                      <View style={styles.groupMetaRow}>
-                        <Text style={styles.groupMeta}>
-                          {t('episodesCount', { count: group.records.length })}
-                        </Text>
-                        {group.bytes > 0 ? (
-                          <Text style={styles.groupMeta}>{formatBytes(group.bytes)}</Text>
-                        ) : null}
-                      </View>
+                      {group.bytes > 0 ? (
+                        <Text style={styles.groupMeta}>{formatBytes(group.bytes)}</Text>
+                      ) : null}
                     </View>
-                    <View style={[styles.chevron, isCollapsed ? null : styles.chevronOpen]}>
-                      <DownloadIcon name="chevron" color={colors.textTertiary} size={16} />
-                    </View>
-                  </FocusPressable>
-
-                  {!isCollapsed
-                    ? group.records.map((record) => (
-                        <DownloadCard
-                          key={record.id}
-                          record={record}
-                          highlighted={record.id === focus}
-                        />
-                      ))
-                    : null}
-                </View>
+                  </View>
+                  <View style={styles.chevron}>
+                    <DownloadIcon name="chevron" color={colors.textTertiary} size={16} />
+                  </View>
+                </FocusPressable>
               );
             })}
           </>
