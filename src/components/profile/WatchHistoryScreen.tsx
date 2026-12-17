@@ -351,19 +351,6 @@ function HistoryRow({
       </FocusPressable>
 
       <View style={styles.actions}>
-        {canResume ? (
-          <FocusPressable
-            accessibilityRole="button"
-            accessibilityLabel={t('resumeLabel', { title })}
-            onPress={onResume}
-            style={({ pressed, hovered }) => [
-              styles.playButton,
-              hovered && styles.playButtonHover,
-              pressed && styles.pressed,
-            ]}>
-            <DownloadIcon name="play" color={colors.onAccent} size={18} />
-          </FocusPressable>
-        ) : null}
         <FocusPressable
           accessibilityRole="button"
           accessibilityLabel={t('historyActions', { title })}
