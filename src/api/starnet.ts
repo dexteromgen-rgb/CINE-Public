@@ -601,6 +601,23 @@ export async function saveProgressRemote(payload: {
   }
 }
 
+export async function fetchVodInfo(
+  rawId: string,
+  ext = '',
+): Promise<Record<string, unknown> | null> {
+  // Optional enrichment endpoint: when the server exposes a single-movie
+  // info call we merge its plot/rating/year; when it does not (404 or any
+  // failure) the app keeps the catalogue-row fields and hides what it does
+  // not have. Nothing is invented here.
+  try {
+    return await rawRequest<Record<string, unknown>>(
+      `/api/vod-info?id=${encodeURIComponent(rawId)}&ext=${encodeURIComponent(ext)}`,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function resolvePlaySources(
   kind: 'movie' | 'episode',
   rawId: string,
