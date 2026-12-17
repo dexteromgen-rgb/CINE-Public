@@ -20,7 +20,7 @@ export default function TabsLayout() {
     : null;
   return (
     <Tabs
-      tabBar={(props) => <CINEFloatingTabBar {...props} />}
+      tabBar={(props) => (online ? <CINEFloatingTabBar {...props} /> : null)}
       screenOptions={{
         headerShown: false,
         sceneStyle: { backgroundColor: colors.background, ...sceneInset },
@@ -38,7 +38,10 @@ export default function TabsLayout() {
         options={{ title: t('tabLibrary'), href: online ? undefined : null }}
       />
       <Tabs.Screen name="downloads" options={{ title: t('tabDownloads') }} />
-      <Tabs.Screen name="profile" options={{ title: t('tabProfile') }} />
+      <Tabs.Screen
+        name="profile"
+        options={{ title: t('tabProfile'), href: online ? undefined : null }}
+      />
     </Tabs>
   );
 }

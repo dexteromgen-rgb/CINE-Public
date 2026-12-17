@@ -48,7 +48,8 @@ export function HeroBanner({ items }: { items: FeaturedItem[] }) {
 
   if (items.length === 0) return null;
   const shown = items.slice(0, HERO_ITEMS_LIMIT);
-  const height = Math.min(Math.round(width * (9 / 16)), 460);
+  // Flat cinematic banner: ~21:9 instead of the old 16:9 square-ish block.
+  const height = Math.min(Math.round(width * (9 / 21)), 380);
 
   return (
     <View style={[styles.wrap, isTV && styles.tvWrap]}>

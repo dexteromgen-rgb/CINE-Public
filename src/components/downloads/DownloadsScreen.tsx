@@ -1,16 +1,23 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadCard } from '@/components/downloads/DownloadCard';
+import { SwipeToDelete } from '@/components/downloads/SwipeToDelete';
 import { DownloadIcon } from '@/components/downloads/DownloadIcons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { ContentTypeSelector, type ContentTypeFilter } from '@/components/library/ContentTypeSelector';
 import { PosterArt } from '@/components/home/PosterArt';
 import { useConnectivity } from '@/connectivity';
 import { ProfileIcon } from '@/components/profile/ProfileIcons';
-import { downloadsBytes, freeSpaceBytes, useDownloads, type DownloadRecord } from '@/downloads/manager';
+import {
+  downloadsBytes,
+  freeSpaceBytes,
+  removeDownload,
+  useDownloads,
+  type DownloadRecord,
+} from '@/downloads/manager';
 import { formatBytes } from '@/downloads/format';
 import { downloadNotificationsAllowed } from '@/downloads/notifications';
 import { useLanguage } from '@/i18n/LanguageProvider';
@@ -143,13 +150,6 @@ export function DownloadsScreen() {
           ) : null}
         </View>
 
-        {offline ? (
-          <View style={styles.offlinePill}>
-            <View style={styles.offlineDot} />
-            <Text style={styles.offlinePillText}>{t('offlineIndicator')}</Text>
-          </View>
-        ) : null}
-
         {!notificationsOn ? (
           <View style={styles.permissionNote}>
             <Text style={styles.permissionText}>{t('notificationsOff')}</Text>
@@ -195,7 +195,27 @@ export function DownloadsScreen() {
             ) : null}
 
             {movies.map((record) => (
-              <DownloadCard key={record.id} record={record} highlighted={record.id === focus} />
+              <SwipeToDelete
+                key={record.id}
+                onConfirm={() => {
+                  const recordNow = record;
+                  Alert.alert(
+                    t('removeDownloadTitle'),
+                    recordNow.title,
+                    [
+                      { text: t('cancel'), style: 'cancel' },
+                      {
+                        text: t('remove'),
+                        style: 'destructive',
+                        onPress: () => {
+                          void removeDownload(recordNow.id);
+                        },
+                      },
+                    ],
+                  );
+                }}>
+                <DownloadCard record={record} highlighted={record.id === focus} />
+              </SwipeToDelete>
             ))}
 
             {groups.map((group) => {
@@ -381,29 +401,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  offlinePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: spacing.sm,
-    borderRadius: radii.capsule,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.md,
-  },
-  offlineDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.capsule,
-    backgroundColor: colors.textSecondary,
-  },
-  offlinePillText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textSecondary,
   },
   emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.textPrimary },
   emptyText: {
