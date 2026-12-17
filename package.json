@@ -48,5 +48,5 @@
     "typecheck": "tsc --noEmit",
     "web": "expo start --web"
   },
-  "version": "0.3.11"
+  "version": "0.3.12"
 }
