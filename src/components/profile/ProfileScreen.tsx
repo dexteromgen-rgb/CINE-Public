@@ -25,7 +25,6 @@ export function ProfileScreen() {
     () => [
       { label: t('settingsTitle'), route: '/settings' as const },
       { label: t('watchHistory'), route: '/history' as const },
-      { label: t('downloads'), route: '/downloads' as const },
     ],
     [t],
   );

@@ -25,6 +25,7 @@ import {
   getInstalledInfo,
   type UpdateCheckResult,
 } from './updates';
+import { checkAndDownloadOta } from './ota';
 
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const STORAGE_DISMISSED_VERSION = 'cine.updates.dismissedVersion';
@@ -94,6 +95,9 @@ export function useAutoUpdateWatcher(): AutoUpdateState {
       // Respect the throttle across both mount and foreground events.
       if (Date.now() - lastRunRef.current < AUTO_CHECK_INTERVAL_MS) return;
       lastRunRef.current = Date.now();
+      // OTA (JS-only) updates download silently in the background; the
+      // downloaded bundle is launched on the next app start.
+      void checkAndDownloadOta().catch(() => {});
       void autoCheckForUpdates(true).then((next) => {
         if (mountedRef.current && next) setResult(next);
       });

@@ -4,7 +4,11 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DownloadIcon } from '@/components/downloads/DownloadIcons';
-import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  PlayIcon,
+} from '@/components/icons';
 import { FocusPressable } from '@/components/FocusPressable';
 import { PosterArt } from '@/components/home/PosterArt';
 import {
@@ -13,15 +17,16 @@ import {
   type DownloadRecord,
 } from '@/downloads/manager';
 import { episodeCode, formatBytes } from '@/downloads/format';
+import { playDownload } from '@/downloads/playback';
 import { useLanguage } from '@/i18n/LanguageProvider';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 
 /**
  * Screen 3 of the downloads hierarchy: the episodes of one season of one
- * downloaded series. Compact rows (small 16:9 stills, single-line titles)
- * so short and long seasons both fit naturally in the viewport and scroll
- * independently; nothing is hidden and the last episode is reachable by
- * scrolling. Deleting an episode touches only that record.
+ * downloaded series. Each episode is a square still with a centered play
+ * action; while downloading its live progress sits beside it; a completed
+ * episode shows its delete action at the far (left) side. Deleting touches
+ * only that record. The list scrolls independently in a bounded container.
  */
 export function SeasonEpisodesScreen() {
   const { t, isRTL } = useLanguage();
@@ -106,17 +111,39 @@ export function SeasonEpisodesScreen() {
         ) : (
           episodes.map((record) => {
             const code = episodeCode(record.metadata.seasonNumber, record.metadata.episodeNumber);
-            const statusLine =
-              record.status === 'completed'
-                ? formatBytes(record.fileSize ?? record.receivedBytes)
-                : record.status === 'failed'
-                  ? (t as (key: string) => string)('downloadError_' + (record.error ?? 'network'))
-                  : `${formatBytes(record.receivedBytes)} / ${
-                      record.totalBytes ? formatBytes(record.totalBytes) : '—'
-                    }`;
+            const completed = record.status === 'completed';
+            const percent =
+              record.totalBytes && record.totalBytes > 0
+                ? Math.min(100, Math.round((record.receivedBytes / record.totalBytes) * 100))
+                : null;
+            const statusLine = completed
+              ? t('episodeReady')
+              : record.status === 'failed'
+                ? (t as (key: string) => string)('downloadError_' + (record.error ?? 'network'))
+                : percent !== null
+                  ? t('episodeProgress', { percent })
+                  : formatBytes(record.receivedBytes);
             return (
               <View key={record.id} style={styles.episodeRow}>
-                <View style={styles.stillWrap}>
+                <FocusPressable
+                  focusScale={completed ? 0.97 : 1}
+                  accessibilityRole={completed ? 'button' : undefined}
+                  accessibilityLabel={
+                    completed
+                      ? t('play')
+                      : code
+                        ? `${code} ${statusLine}`
+                        : record.title
+                  }
+                  disabled={!completed}
+                  onPress={() => {
+                    void playDownload(record).then((result) => {
+                      if (!result.ok) {
+                        updateToMissing(record);
+                      }
+                    });
+                  }}
+                  style={({ pressed }) => [styles.stillWrap, pressed && completed && styles.pressed]}>
                   <PosterArt
                     id={record.id}
                     title={`${seriesTitle} ${code ?? ''}`}
@@ -125,7 +152,16 @@ export function SeasonEpisodesScreen() {
                     imageUrl={record.metadata.stillUrl}
                     fallbackImageUrl={record.metadata.rawStillUrl}
                   />
-                </View>
+                  {completed ? (
+                    <View style={styles.playOverlay} pointerEvents="none">
+                      <View style={styles.playDisc}>
+                        <PlayIcon color={colors.textPrimary} size={22} />
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.pendingOverlay} pointerEvents="none" />
+                  )}
+                </FocusPressable>
                 <View style={styles.episodeBody}>
                   <Text numberOfLines={1} style={styles.episodeTitle}>
                     {code ? `${code} · ${record.metadata.episodeTitle ?? ''}` : record.title}
@@ -133,15 +169,22 @@ export function SeasonEpisodesScreen() {
                   <Text numberOfLines={1} style={styles.episodeMeta}>
                     {statusLine}
                   </Text>
+                  {!completed && percent !== null ? (
+                    <View style={styles.progressTrack}>
+                      <View style={[styles.progressFill, { width: `${percent}%` }]} />
+                    </View>
+                  ) : null}
                 </View>
-                <FocusPressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('remove')}
-                  onPress={() => confirmRemove(record)}
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}>
-                  <DownloadIcon name="trash" color={colors.textSecondary} size={18} />
-                </FocusPressable>
+                {completed ? (
+                  <FocusPressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('remove')}
+                    onPress={() => confirmRemove(record)}
+                    hitSlop={8}
+                    style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}>
+                    <DownloadIcon name="trash" color={colors.textSecondary} size={18} />
+                  </FocusPressable>
+                ) : null}
               </View>
             );
           })
@@ -149,6 +192,12 @@ export function SeasonEpisodesScreen() {
       </ScrollView>
     </View>
   );
+}
+
+function updateToMissing(record: DownloadRecord): void {
+  // playDownload already flips the record to fileMissing when the file is
+  // gone; nothing else to do here — the list re-renders from the store.
+  void record;
 }
 
 const styles = StyleSheet.create({
@@ -185,15 +234,54 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   stillWrap: {
-    width: 110,
-    aspectRatio: 16 / 9,
+    width: 92,
+    height: 92,
     borderRadius: radii.md,
     overflow: 'hidden',
     backgroundColor: colors.surface,
   },
-  episodeBody: { flex: 1, gap: 4, minWidth: 0 },
+  playOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  playDisc: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.capsule,
+    backgroundColor: 'rgba(10, 10, 10, 0.72)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  episodeBody: { flex: 1, gap: 6, minWidth: 0 },
   episodeTitle: { fontSize: 15, fontWeight: '600', color: colors.textPrimary },
   episodeMeta: { fontSize: 13, color: colors.textSecondary },
+  progressTrack: {
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.surfaceElevated,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 2,
+    backgroundColor: colors.accent,
+  },
   removeButton: {
     width: 40,
     height: 40,

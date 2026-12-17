@@ -59,7 +59,16 @@ async function validatePackage(
   const info = await FileSystem.getInfoAsync(uri);
   if (!info.exists) return false;
   if (expectedSize != null && info.size !== expectedSize) return false;
-  if (expectedSha256 && typeof crypto !== 'undefined' && crypto.subtle) {
+  // SHA-256 verification only where the runtime can stream it (browser /
+  // Tauri). On Android, buffering a ~100 MB package into an ArrayBuffer to
+  // digest it exhausts memory and made the update appear broken, so native
+  // relies on the exact byte-size check and the UI reports that honestly.
+  if (
+    expectedSha256 &&
+    Platform.OS === 'web' &&
+    typeof crypto !== 'undefined' &&
+    crypto.subtle
+  ) {
     try {
       const response = await fetch(uri);
       const bytes = await response.arrayBuffer();
@@ -69,8 +78,8 @@ async function validatePackage(
       return false;
     }
   }
-  // No digest available in this runtime: the size check above is the best
-  // verification this platform offers, and the UI reports verification level.
+  // No streaming digest on this platform: the exact size check above is the
+  // verification this platform offers, and the UI reports that level.
   return true;
 }
 
@@ -165,7 +174,16 @@ export async function cancelApkDownload(): Promise<void> {
 
 /** Standard Android package-install hand-off for the verified APK. */
 export function handOffToInstaller(uri: string): void {
+  const open = (target: string, fallbackToFile: boolean) => {
+    try {
+      void Linking.openURL(target).catch(() => {
+        if (fallbackToFile && target !== uri) open(uri, false);
+      });
+    } catch {
+      if (fallbackToFile && target !== uri) open(uri, false);
+    }
+  };
   void FileSystem.getContentUriAsync(uri)
-    .then((contentUri) => Linking.openURL(contentUri))
-    .catch(() => undefined);
+    .then((contentUri) => open(contentUri, true))
+    .catch(() => open(uri, false));
 }
