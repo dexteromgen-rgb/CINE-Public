@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { fetchVodInfo, getApiBase, resolvePlaySources, type ResolvedPlaySources } from '@/api/starnet';
+import { fetchVodInfo, resolvePlaySources, type ResolvedPlaySources } from '@/api/starnet';
 import {
   ActionButtons,
   DetailsHero,
@@ -73,8 +73,6 @@ export function MovieDetailsScreen({ id }: { id: string }) {
   // serve that quality, the app says so instead of pretending.
   const [qualityOpen, setQualityOpen] = useState(false);
   const [quality, setQuality] = useState<'original' | 1080 | 720 | 480>('original');
-  // Which action the open quality sheet belongs to: download or watch.
-  const [qualityForWatch, setQualityForWatch] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem('cine.downloadQuality')
@@ -155,9 +153,7 @@ export function MovieDetailsScreen({ id }: { id: string }) {
         setNoticeState({ id, text: t('watchUnavailable') });
         return;
       }
-      // Open the quality sheet; playback starts on selection.
-      setQualityForWatch(true);
-      setQualityOpen(true);
+      playResolved(resolved);
     } catch (err) {
       setNoticeState({
         id,
@@ -196,40 +192,6 @@ export function MovieDetailsScreen({ id }: { id: string }) {
   // (same candidate the download path uses). A HEAD probe must answer with a
   // progressive video content type, not an HLS playlist; otherwise the user
   // is told honestly and nothing plays.
-  const startWatchAtQuality = async (
-    resolved: ResolvedPlaySources,
-    chosen: 'original' | 1080 | 720 | 480,
-  ) => {
-    if (chosen === 'original' || !resolved.watchSource) {
-      if (!resolved.watchSource) {
-        setNoticeState({ id, text: t('watchUnavailable') });
-        return;
-      }
-      playResolved(resolved);
-      return;
-    }
-    const remuxUri = resolved.watchSource.uri;
-    const candidateUri = `${remuxUri}${remuxUri.includes('?') ? '&' : '?'}h=${chosen}&aac=1`;
-    const headers = candidateUri.startsWith(getApiBase())
-      ? resolved.watchSource.headers
-      : undefined;
-    try {
-      const probe = await fetch(candidateUri, { method: 'HEAD', headers });
-      const type = probe.headers.get('content-type') ?? '';
-      if (!probe.ok || /mpegurl/i.test(type)) {
-        setNoticeState({ id, text: t('watchQualityUnavailable') });
-        return;
-      }
-    } catch {
-      setNoticeState({ id, text: t('watchQualityUnavailable') });
-      return;
-    }
-    playResolved({
-      ...resolved,
-      watchSource: { uri: candidateUri, contentType: 'auto', headers },
-    });
-  };
-
   const startDownloadAtQuality = async (
     resolved: ResolvedPlaySources,
     chosen: 'original' | 1080 | 720 | 480,
@@ -320,41 +282,24 @@ export function MovieDetailsScreen({ id }: { id: string }) {
   };
 
   const handleQualitySelected = async (chosen: 'original' | 1080 | 720 | 480) => {
-    const forWatch = qualityForWatch;
     setQualityOpen(false);
     setQuality(chosen);
     AsyncStorage.setItem('cine.downloadQuality', String(chosen)).catch(() => {});
-    if (forWatch) {
-      setWatchingBusy(true);
-    } else {
-      setDownloadBusy(true);
-    }
+    setDownloadBusy(true);
     try {
       const resolved = await resolveMoviePlayCached(resolvedRef, rawId, ext);
       if (!resolved) {
-        setNoticeState({ id, text: forWatch ? t('watchUnavailable') : t('downloadUnavailable') });
+        setNoticeState({ id, text: t('downloadUnavailable') });
         return;
       }
-      if (forWatch) {
-        await startWatchAtQuality(resolved, chosen);
-      } else {
-        await startDownloadAtQuality(resolved, chosen);
-      }
+      await startDownloadAtQuality(resolved, chosen);
     } catch (err) {
       setNoticeState({
         id,
-        text: err instanceof Error
-          ? err.message
-          : forWatch
-            ? t('watchUnavailable')
-            : t('downloadUnavailable'),
+        text: err instanceof Error ? err.message : t('downloadUnavailable'),
       });
     } finally {
-      if (forWatch) {
-        setWatchingBusy(false);
-      } else {
-        setDownloadBusy(false);
-      }
+      setDownloadBusy(false);
     }
   };
 
@@ -393,9 +338,7 @@ export function MovieDetailsScreen({ id }: { id: string }) {
         <Pressable accessible={false} style={styles.sheetBackdrop} onPress={() => setQualityOpen(false)} />
         <View style={styles.sheetWrap} pointerEvents="box-none">
           <View accessible={false} style={styles.sheet}>
-            <Text style={styles.sheetTitle}>
-              {qualityForWatch ? t('watchQualityTitle') : t('downloadQualityTitle')}
-            </Text>
+            <Text style={styles.sheetTitle}>{t('downloadQualityTitle')}</Text>
             {(['original', 1080, 720, 480] as const).map((option) => (
               <Pressable
                 key={String(option)}

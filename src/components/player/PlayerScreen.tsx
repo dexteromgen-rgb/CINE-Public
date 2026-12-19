@@ -110,23 +110,46 @@ export function PlayerScreen({ request }: Props) {
   });
   const fallbackIndex = fallbackState.key === requestKey ? fallbackState.index : 0;
 
-  const activeUri = useMemo(() => {
-    if (!request) return '';
-    if (fallbackIndex === 0) return request.source.uri;
-    return request.fallbackUris?.[fallbackIndex - 1] ?? request.source.uri;
-  }, [fallbackIndex, request]);
-
   const initialContentType = request?.source.contentType ?? 'auto';
   const initialHeaders = request?.source.headers;
   const requestTitle = request?.title;
   const requestSubtitle = request?.subtitle;
 
+  // Playback quality lives inside the player settings (not before entering
+  // the player). A chosen height goes through the server's transcode route
+  // (`?h=<height>&aac=1`), verified with a HEAD probe; 'auto' is the source
+  // resolved on entry. Only the primary Starnet server offers it — Xtream
+  // (am: prefixed) items serve one fixed file, so quality switching is not
+  // offered for them at all.
+  const qualityEligible = Boolean(
+    request?.starnetRef && !request.starnetRef.rawId.startsWith('am:'),
+  );
+  const [qualityOverrideUri, setQualityOverrideUri] = useState<string | null>(null);
+  const [qualityChoice, setQualityChoice] = useState<'auto' | 1080 | 720 | 480>('auto');
+  const [qualityBusy, setQualityBusy] = useState(false);
+  const [qualityUnavailable, setQualityUnavailable] = useState(false);
+  const [settingsView, setSettingsView] = useState<SettingsView | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+
+  const activeUri = useMemo(() => {
+    if (!request) return '';
+    if (qualityOverrideUri) return qualityOverrideUri;
+    if (fallbackIndex === 0) return request.source.uri;
+    return request.fallbackUris?.[fallbackIndex - 1] ?? request.source.uri;
+  }, [fallbackIndex, qualityOverrideUri, request]);
+
   const source = useMemo(() => {
     if (!activeUri) return null;
-    const contentType =
-      fallbackIndex === 0 ? initialContentType : isHlsUri(activeUri) ? 'hls' : 'auto';
-    const headers =
-      fallbackIndex === 0
+    const contentType = isHlsUri(activeUri)
+      ? 'hls'
+      : qualityOverrideUri || fallbackIndex > 0
+        ? 'auto'
+        : initialContentType;
+    const headers = qualityOverrideUri
+      ? activeUri.startsWith(getApiBase())
+        ? getAuthHeaders()
+        : undefined
+      : fallbackIndex === 0
         ? initialHeaders
         : activeUri.startsWith(getApiBase())
           ? getAuthHeaders()
@@ -137,7 +160,15 @@ export function PlayerScreen({ request }: Props) {
       contentType,
       metadata: { title: requestTitle, artist: requestSubtitle },
     };
-  }, [activeUri, fallbackIndex, initialContentType, initialHeaders, requestSubtitle, requestTitle]);
+  }, [
+    activeUri,
+    fallbackIndex,
+    initialContentType,
+    initialHeaders,
+    qualityOverrideUri,
+    requestSubtitle,
+    requestTitle,
+  ]);
 
   const player = useVideoPlayer(source, (instance) => {
     instance.timeUpdateEventInterval = 0.5;
@@ -145,6 +176,67 @@ export function PlayerScreen({ request }: Props) {
   });
 
   const { status, error } = useEvent(player, 'statusChange', { status: player.status });
+
+  const applyQuality = useCallback(
+    async (chosen: 'auto' | 1080 | 720 | 480): Promise<boolean> => {
+      if (!request) return false;
+      if (chosen === qualityChoice) return true;
+      if (chosen === 'auto') {
+        pendingSeekRef.current = player.currentTime;
+        setQualityChoice('auto');
+        setQualityUnavailable(false);
+        setQualityOverrideUri(null);
+        return true;
+      }
+      setQualityBusy(true);
+      setQualityUnavailable(false);
+      try {
+        const base = request.source.uri;
+        const candidate = `${base}${base.includes('?') ? '&' : '?'}h=${chosen}&aac=1`;
+        const headers = candidate.startsWith(getApiBase()) ? getAuthHeaders() : undefined;
+        const probe = await fetch(candidate, { method: 'HEAD', headers });
+        const type = probe.headers.get('content-type') ?? '';
+        if (!probe.ok || /mpegurl/i.test(type)) {
+          setQualityUnavailable(true);
+          return false;
+        }
+        pendingSeekRef.current = player.currentTime;
+        setQualityChoice(chosen);
+        setQualityOverrideUri(candidate);
+        return true;
+      } catch {
+        setQualityUnavailable(true);
+        return false;
+      } finally {
+        setQualityBusy(false);
+      }
+    },
+    [player, qualityChoice, request],
+  );
+
+  const handleQuality = useCallback(
+    (chosen: 'auto' | 1080 | 720 | 480) => {
+      void applyQuality(chosen).then((applied) => {
+        if (applied) setSettingsView(null);
+      });
+    },
+    [applyQuality],
+  );
+
+  // After a quality switch the source reloads; restore the playback position
+  // captured at switch time so the user continues exactly where they were.
+  // eslint-disable-next-line react-hooks/immutability -- restoring position after source swap
+  useEffect(() => {
+    if (status === 'readyToPlay' && pendingSeekRef.current != null) {
+      const seek = pendingSeekRef.current;
+      pendingSeekRef.current = null;
+      if (seek > 0.5) {
+        // eslint-disable-next-line react-hooks/immutability -- expo-video player API
+        player.currentTime = seek;
+        player.play();
+      }
+    }
+  }, [player, status]);
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
   const timeUpdate = useEvent(player, 'timeUpdate', {
     currentTime: 0,
@@ -170,7 +262,6 @@ export function PlayerScreen({ request }: Props) {
   });
 
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [settingsView, setSettingsView] = useState<SettingsView | null>(null);
   const settingsOpen = settingsView !== null;
   const [ended, setEnded] = useState(false);
   const [scrubRatio, setScrubRatio] = useState<number | null>(null);
@@ -934,7 +1025,7 @@ export function PlayerScreen({ request }: Props) {
                   onPress={() => openSettingsAt('main')}>
                   <SlidersGlyph color={iconColor} size={22} strokeWidth={2} />
                 </ControlButton>
-                {source?.contentType === 'hls' ? (
+                {qualityEligible ? (
                   <ControlButton
                     label={t('playerQuality')}
                     onPress={() => openSettingsAt('quality')}>
@@ -961,6 +1052,11 @@ export function PlayerScreen({ request }: Props) {
             // eslint-disable-next-line react-hooks/immutability -- expo-video player API
             player.playbackRate = rate;
           }}
+          qualityEligible={qualityEligible}
+          qualityChoice={qualityChoice}
+          qualityBusy={qualityBusy}
+          qualityUnavailable={qualityUnavailable}
+          onQuality={handleQuality}
           subtitleTracks={availableSubtitleTracks}
           subtitleTrack={subtitleTrack}
           onSubtitle={(track) => {
@@ -1078,6 +1174,11 @@ function SettingsPanel({
   initialView,
   rate,
   onRate,
+  qualityEligible,
+  qualityChoice,
+  qualityBusy,
+  qualityUnavailable,
+  onQuality,
   subtitleTracks,
   subtitleTrack,
   onSubtitle,
@@ -1090,6 +1191,11 @@ function SettingsPanel({
   initialView: SettingsView;
   rate: number;
   onRate: (rate: number) => void;
+  qualityEligible: boolean;
+  qualityChoice: 'auto' | 1080 | 720 | 480;
+  qualityBusy: boolean;
+  qualityUnavailable: boolean;
+  onQuality: (chosen: 'auto' | 1080 | 720 | 480) => void;
   subtitleTracks: SubtitleTrack[];
   subtitleTrack: SubtitleTrack | null;
   onSubtitle: (track: SubtitleTrack | null) => void;
@@ -1183,8 +1289,16 @@ function SettingsPanel({
       value: audioTrack ? trackLabel(audioTrack) : '—',
       icon: <AudioIcon />,
     },
-    { key: 'quality', label: t('playerQuality'), value: t('playerAuto'), icon: <QualityIcon /> },
+    {
+      key: 'quality',
+      label: t('playerQuality'),
+      value: qualityChoice === 'auto' ? t('playerAuto') : `${qualityChoice}p`,
+      icon: <QualityIcon />,
+    },
   ];
+  const visibleRows = qualityEligible
+    ? mainRows
+    : mainRows.filter((row) => row.key !== 'quality');
 
   const listMaxHeight = compactLandscape ? Math.max(160, height - 120) : 420;
 
@@ -1227,7 +1341,7 @@ function SettingsPanel({
 
         {view === 'main' ? (
           <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: listMaxHeight }}>
-            {mainRows.map((row, index) => (
+            {visibleRows.map((row, index) => (
               <FocusPressable
                 key={row.key}
                 accessibilityRole="button"
@@ -1311,7 +1425,24 @@ function SettingsPanel({
               )
             ) : null}
             {view === 'quality' ? (
-              <SelectionRow label={t('playerAuto')} selected onPress={() => setView('main')} />
+              <>
+                <SelectionRow
+                  label={t('playerAuto')}
+                  selected={qualityChoice === 'auto'}
+                  onPress={() => onQuality('auto')}
+                />
+                {([1080, 720, 480] as const).map((height) => (
+                  <SelectionRow
+                    key={height}
+                    label={qualityBusy ? `${height}p…` : `${height}p`}
+                    selected={qualityChoice === height}
+                    onPress={() => onQuality(height)}
+                  />
+                ))}
+                {qualityUnavailable ? (
+                  <Text style={styles.sheetEmpty}>{t('playerQualityUnavailable')}</Text>
+                ) : null}
+              </>
             ) : null}
           </ScrollView>
         )}
